@@ -7,6 +7,7 @@
  *   onPass      – called after quiz is passed and data saved
  */
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { generateQuiz } from "../api/ai";
 import { saveQuizAttempt, markTaskDone } from "../api/tasks";
 
@@ -144,7 +145,7 @@ export default function QuizModal({ task, onClose, onPass }) {
 
   const q = questions?.[current];
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-primary/40 backdrop-blur-sm animate-modal-backdrop"
       onClick={(e) => {
@@ -419,6 +420,7 @@ export default function QuizModal({ task, onClose, onPass }) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
