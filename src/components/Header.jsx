@@ -21,9 +21,7 @@ export default function Header({ view, onNavigate, onLogout, userEmail }) {
           onClick={() => onNavigate("board")}
           className="flex items-center gap-2.5 cursor-pointer text-left"
         >
-          <div className="w-8 h-8 rounded bg-primary text-on-primary flex items-center justify-center font-serif font-bold text-sm">
-            SB
-          </div>
+          <img src="/favicon.svg" alt="StudBud" className="w-8 h-8 rounded" />
           <div className="flex flex-col">
             <span className="font-serif text-base text-primary leading-none font-bold">
               StudBud

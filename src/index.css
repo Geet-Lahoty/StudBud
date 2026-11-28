@@ -77,11 +77,19 @@
   --spacing-margin-lg: 5rem;
 }
 
+html,
 body {
   background-color: #fbf9f6;
   color: #1b1c1a;
   font-family: "Newsreader", Georgia, serif;
   -webkit-font-smoothing: antialiased;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
 }
 
 .font-serif,

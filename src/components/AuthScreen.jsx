@@ -106,35 +106,49 @@ export default function AuthScreen() {
       <div className="w-full max-w-md animate-page-enter">
         {/* Brand */}
         <div className="text-center mb-8">
-          <div className="w-14 h-14 rounded-xl bg-primary text-on-primary flex items-center justify-center font-serif font-bold text-xl mx-auto mb-3 shadow-sm">
-            SB
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="StudBud"
+            className="w-14 h-14 rounded-xl mx-auto mb-3 shadow-sm"
+          />
           <h1 className="font-serif text-3xl text-primary font-bold">
             StudBud
           </h1>
           <p className="font-body text-sm text-on-surface-variant mt-1">
-            {isSignUp
-              ? "Create your account to build AI-powered study plans."
-              : "Exam prep, powered by AI. Sign in to continue."}
+            {isSignUp ? (
+              "Create your account to build AI-powered study plans."
+            ) : (
+              <>
+                Exam prep, powered by AI.
+                <br />
+                Sign in to continue.
+              </>
+            )}
           </p>
         </div>
 
         {/* Card */}
         <div
-          className={`bg-surface-container-lowest rounded-xl border shadow-md p-6 sm:p-8 transition-colors ${
-            isSignUp
-              ? "border-secondary/35 border-t-4 border-t-secondary"
-              : "border-outline-variant border-t-4 border-t-primary"
+          className={`bg-surface-container-lowest rounded-xl border shadow-md p-6 sm:p-8 transition-colors duration-200 ${
+            isSignUp ? "border-secondary/35" : "border-outline-variant"
           }`}
         >
-          {/* Mode Toggle */}
-          <div className="flex rounded-lg bg-surface-container-low p-1 mb-6 border border-outline-variant/60">
+          {/* Mode Toggle with sliding pill */}
+          <div className="relative grid grid-cols-2 rounded-lg bg-surface-container-low p-1 mb-6 border border-outline-variant/60">
+            <span
+              aria-hidden="true"
+              className={`absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-md shadow-xs transition-all duration-200 ease-out ${
+                isSignUp
+                  ? "translate-x-full bg-secondary"
+                  : "translate-x-0 bg-primary"
+              }`}
+            />
             <button
               type="button"
               onClick={() => switchMode(false)}
-              className={`flex-1 py-1.5 font-label text-xs font-semibold rounded-md transition-all cursor-pointer ${
+              className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
                 !isSignUp
-                  ? "bg-primary text-on-primary shadow-xs"
+                  ? "text-on-primary"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
@@ -143,9 +157,9 @@ export default function AuthScreen() {
             <button
               type="button"
               onClick={() => switchMode(true)}
-              className={`flex-1 py-1.5 font-label text-xs font-semibold rounded-md transition-all cursor-pointer ${
+              className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
                 isSignUp
-                  ? "bg-secondary text-on-secondary shadow-xs"
+                  ? "text-on-secondary"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
@@ -153,6 +167,7 @@ export default function AuthScreen() {
             </button>
           </div>
 
+          <div key={isSignUp ? "signup" : "signin"} className="animate-card-enter">
           {/* Distinct Header per Mode */}
           <div className="flex items-start gap-3 mb-5">
             <div
@@ -320,6 +335,7 @@ export default function AuthScreen() {
               </button>
             </div>
           </form>
+          </div>
         </div>
       </div>
     </div>
