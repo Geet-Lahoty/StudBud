@@ -189,7 +189,7 @@ export default function StudyKanban({ tasks = [], refreshTasks, onNavigate }) {
             return (
               <article
                 key={task.id}
-                className="bg-surface-container-lowest p-4 rounded-xl shadow-xs border border-outline-variant/60"
+                className="bg-surface-container-lowest p-4 rounded-xl shadow-xs border border-outline-variant/60 card-hover animate-card-enter"
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <span className={`px-2 py-0.5 rounded font-label text-[11px] font-semibold ${subjectColor(task.subject)}`}>
@@ -216,7 +216,7 @@ export default function StudyKanban({ tasks = [], refreshTasks, onNavigate }) {
                   type="button"
                   onClick={() => handleStart(task)}
                   disabled={actionLoading === task.id}
-                  className="w-full py-2 bg-primary text-on-primary rounded-lg font-label text-xs uppercase font-semibold cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1"
+                  className="w-full py-2 bg-primary text-on-primary rounded-lg font-label text-xs uppercase font-semibold cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1 btn-press"
                 >
                   {actionLoading === task.id ? "Starting…" : "Start"}
                   <span className="material-symbols-outlined text-sm">arrow_forward</span>
@@ -236,7 +236,7 @@ export default function StudyKanban({ tasks = [], refreshTasks, onNavigate }) {
             return (
               <article
                 key={task.id}
-                className="bg-surface-container-lowest p-4 rounded-xl shadow-md border border-outline-variant/60"
+                className="bg-surface-container-lowest p-4 rounded-xl shadow-md border border-outline-variant/60 card-hover animate-card-enter"
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <span className={`px-2 py-0.5 rounded font-label text-[11px] font-semibold ${subjectColor(task.subject)}`}>
@@ -262,7 +262,7 @@ export default function StudyKanban({ tasks = [], refreshTasks, onNavigate }) {
                 <button
                   type="button"
                   onClick={() => handleTakeQuiz(task)}
-                  className="w-full py-2 bg-secondary text-on-secondary rounded-lg font-label text-xs uppercase font-semibold cursor-pointer flex items-center justify-center gap-1"
+                  className="w-full py-2 bg-secondary text-on-secondary rounded-lg font-label text-xs uppercase font-semibold cursor-pointer flex items-center justify-center gap-1 btn-press"
                 >
                   <span className="material-symbols-outlined text-sm">school</span>
                   Take quiz to finish
@@ -280,7 +280,7 @@ export default function StudyKanban({ tasks = [], refreshTasks, onNavigate }) {
           renderCard={(task) => (
             <article
               key={task.id}
-              className="bg-surface-container-lowest p-4 rounded-xl shadow-xs border border-outline-variant/60"
+              className="bg-surface-container-lowest p-4 rounded-xl shadow-xs border border-outline-variant/60 card-hover animate-card-enter"
             >
               <div className="flex items-center justify-between mb-1.5">
                 <span className={`px-2 py-0.5 rounded font-label text-[11px] font-semibold ${subjectColor(task.subject)}`}>

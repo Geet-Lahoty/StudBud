@@ -22,11 +22,11 @@ export default function Header({ view, onNavigate, onLogout, userEmail }) {
           className="flex items-center gap-2.5 cursor-pointer text-left"
         >
           <div className="w-8 h-8 rounded bg-primary text-on-primary flex items-center justify-center font-serif font-bold text-sm">
-            SG
+            SB
           </div>
           <div className="flex flex-col">
             <span className="font-serif text-base text-primary leading-none font-bold">
-              StudyGate
+              StudBud
             </span>
             <span className="font-label text-[10px] uppercase text-on-surface-variant tracking-wider">
               Exam Prep System

@@ -1,63 +1,100 @@
 /**
- * AuthScreen – Magic-link login via Supabase signInWithOtp.
+ * AuthScreen – Email & password authentication via Supabase.
  * Shown when there is no active session.
  */
 import { useState } from "react";
 import { supabase } from "../supabase";
 
 export default function AuthScreen() {
-  const [mode, setMode] = useState("magic"); // "magic" | "password"
   const [isSignUp, setIsSignUp] = useState(false);
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
-  const handleLogin = async (e) => {
+  const switchMode = (nextIsSignUp) => {
+    setIsSignUp(nextIsSignUp);
+    setError(null);
+    setMessage(null);
+    setConfirmPassword("");
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setMessage(null);
 
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    if (isSignUp) {
+      if (password.length < 6) {
+        setError("Password must be at least 6 characters long.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
-      if (mode === "magic") {
-        const { error: err } = await supabase.auth.signInWithOtp({
-          email,
+      if (isSignUp) {
+        const { error: err, data } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
           options: {
-            emailRedirectTo: window.location.origin,
+            data: fullName.trim() ? { full_name: fullName.trim() } : undefined,
           },
         });
         if (err) throw err;
-        setMessage("Check your email for a magic login link!");
-      } else {
-        if (isSignUp) {
-          const { error: err, data } = await supabase.auth.signUp({
-            email,
-            password,
-          });
-          if (err) throw err;
-          if (data?.session) {
-            setMessage("Account created and signed in!");
-          } else {
-            setMessage("Account created! You can now sign in.");
-            setIsSignUp(false);
-          }
-        } else {
-          const { error: err } = await supabase.auth.signInWithPassword({
-            email,
-            password,
-          });
-          if (err) throw err;
+
+        // Supabase returns a user with empty identities when email already exists and confirm-email is on
+        if (data?.user?.identities && data.user.identities.length === 0) {
+          setError(
+            "An account with this email already exists. Switch to Sign In instead."
+          );
+          return;
         }
+
+        if (data?.session) {
+          setMessage("Account created and signed in!");
+        } else {
+          setMessage(
+            "Account created! Check your inbox to confirm your email before signing in (or disable 'Confirm email' in Supabase Auth → Providers → Email)."
+          );
+        }
+      } else {
+        const { error: err } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (err) throw err;
       }
     } catch (err) {
-      if (err.message?.toLowerCase().includes("rate limit")) {
+      const msg = err.message || "";
+      const lower = msg.toLowerCase();
+      if (lower.includes("email not confirmed")) {
         setError(
-          "Supabase email rate limit reached. Switch to 'Password' below or increase the limit in Supabase Dashboard → Auth → Rate Limits."
+          "Your email is not confirmed yet. Check your inbox for the confirmation link, or disable 'Confirm email' in Supabase Dashboard → Auth → Providers → Email."
+        );
+      } else if (lower.includes("invalid login credentials")) {
+        setError(
+          "Invalid email or password. If you recently signed up, make sure your account is confirmed in Supabase."
+        );
+      } else if (lower.includes("rate limit")) {
+        setError(
+          "Supabase email rate limit reached. Disable 'Confirm email' in Supabase Dashboard → Auth → Providers → Email for instant sign-ups."
         );
       } else {
-        setError(err.message || "Login failed. Please try again.");
+        setError(msg || "Authentication failed. Please try again.");
       }
     } finally {
       setLoading(false);
@@ -66,73 +103,83 @@ export default function AuthScreen() {
 
   return (
     <div className="min-h-screen bg-surface flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+      <div className="w-full max-w-md animate-page-enter">
         {/* Brand */}
         <div className="text-center mb-8">
-          <div className="w-14 h-14 rounded-xl bg-primary text-on-primary flex items-center justify-center font-serif font-bold text-xl mx-auto mb-3">
-            SG
+          <div className="w-14 h-14 rounded-xl bg-primary text-on-primary flex items-center justify-center font-serif font-bold text-xl mx-auto mb-3 shadow-sm">
+            SB
           </div>
           <h1 className="font-serif text-3xl text-primary font-bold">
-            StudyGate
+            StudBud
           </h1>
           <p className="font-body text-sm text-on-surface-variant mt-1">
-            Exam prep, powered by AI. Log in to get started.
+            {isSignUp
+              ? "Create your account to build AI-powered study plans."
+              : "Exam prep, powered by AI. Sign in to continue."}
           </p>
         </div>
 
         {/* Card */}
-        <div className="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-md p-6 sm:p-8">
-          {/* Auth Method Tabs */}
-          <div className="flex rounded-lg bg-surface-container-low p-1 mb-5 border border-outline-variant/60">
+        <div
+          className={`bg-surface-container-lowest rounded-xl border shadow-md p-6 sm:p-8 transition-colors ${
+            isSignUp
+              ? "border-secondary/35 border-t-4 border-t-secondary"
+              : "border-outline-variant border-t-4 border-t-primary"
+          }`}
+        >
+          {/* Mode Toggle */}
+          <div className="flex rounded-lg bg-surface-container-low p-1 mb-6 border border-outline-variant/60">
             <button
               type="button"
-              onClick={() => {
-                setMode("magic");
-                setError(null);
-                setMessage(null);
-              }}
+              onClick={() => switchMode(false)}
               className={`flex-1 py-1.5 font-label text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                mode === "magic"
+                !isSignUp
                   ? "bg-primary text-on-primary shadow-xs"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
-              Magic Link
+              Sign In
             </button>
             <button
               type="button"
-              onClick={() => {
-                setMode("password");
-                setError(null);
-                setMessage(null);
-              }}
+              onClick={() => switchMode(true)}
               className={`flex-1 py-1.5 font-label text-xs font-semibold rounded-md transition-all cursor-pointer ${
-                mode === "password"
-                  ? "bg-primary text-on-primary shadow-xs"
+                isSignUp
+                  ? "bg-secondary text-on-secondary shadow-xs"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
-              Password
+              Sign Up
             </button>
           </div>
 
-          <h2 className="font-serif text-lg text-primary font-semibold mb-1">
-            {mode === "magic"
-              ? "Sign in with Magic Link"
-              : isSignUp
-              ? "Create an account"
-              : "Sign in with password"}
-          </h2>
-          <p className="font-body text-xs text-on-surface-variant mb-5">
-            {mode === "magic"
-              ? "We'll send you a login link — no password needed."
-              : isSignUp
-              ? "Choose an email and password to register."
-              : "Enter your email and password to log in directly."}
-          </p>
+          {/* Distinct Header per Mode */}
+          <div className="flex items-start gap-3 mb-5">
+            <div
+              className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+                isSignUp
+                  ? "bg-secondary-fixed text-on-secondary-fixed"
+                  : "bg-primary-fixed text-on-primary-fixed"
+              }`}
+            >
+              <span className="material-symbols-outlined text-xl">
+                {isSignUp ? "person_add" : "login"}
+              </span>
+            </div>
+            <div>
+              <h2 className="font-serif text-lg text-primary font-semibold leading-tight">
+                {isSignUp ? "Create an account" : "Welcome back"}
+              </h2>
+              <p className="font-body text-xs text-on-surface-variant mt-0.5">
+                {isSignUp
+                  ? "Fill in your details below to get started with StudBud."
+                  : "Enter your credentials to access your study board."}
+              </p>
+            </div>
+          </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-lg bg-error-container text-on-error-container text-xs flex items-start gap-2">
+            <div className="mb-4 p-3 rounded-lg bg-error-container text-on-error-container text-xs flex items-start gap-2 animate-card-enter">
               <span className="material-symbols-outlined text-sm shrink-0 mt-0.5">
                 error
               </span>
@@ -141,13 +188,34 @@ export default function AuthScreen() {
           )}
 
           {message && (
-            <div className="mb-4 p-3 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed text-xs flex items-center gap-2">
-              <span className="material-symbols-outlined text-sm">mail</span>
+            <div className="mb-4 p-3 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed text-xs flex items-start gap-2 animate-card-enter">
+              <span className="material-symbols-outlined text-sm shrink-0 mt-0.5">
+                check_circle
+              </span>
               <span>{message}</span>
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {isSignUp && (
+              <div>
+                <label
+                  htmlFor="signup-name"
+                  className="block font-label text-xs uppercase tracking-wider text-on-surface font-semibold mb-1.5"
+                >
+                  Full name
+                </label>
+                <input
+                  id="signup-name"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Alex Rivera"
+                  className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-4 py-2.5 rounded-lg text-sm focus:border-secondary focus:outline-none transition-colors"
+                />
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="login-email"
@@ -159,6 +227,7 @@ export default function AuthScreen() {
                 id="login-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@university.edu"
@@ -166,20 +235,47 @@ export default function AuthScreen() {
               />
             </div>
 
-            {mode === "password" && (
+            <div>
+              <label
+                htmlFor="login-password"
+                className="block font-label text-xs uppercase tracking-wider text-on-surface font-semibold mb-1.5"
+              >
+                Password
+              </label>
+              <input
+                id="login-password"
+                type="password"
+                required
+                minLength={isSignUp ? 6 : undefined}
+                autoComplete={isSignUp ? "new-password" : "current-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-4 py-2.5 rounded-lg text-sm focus:border-secondary focus:outline-none transition-colors"
+              />
+              {isSignUp && (
+                <p className="font-label text-[11px] text-on-surface-variant mt-1">
+                  Must be at least 6 characters.
+                </p>
+              )}
+            </div>
+
+            {isSignUp && (
               <div>
                 <label
-                  htmlFor="login-password"
+                  htmlFor="signup-confirm-password"
                   className="block font-label text-xs uppercase tracking-wider text-on-surface font-semibold mb-1.5"
                 >
-                  Password
+                  Confirm password
                 </label>
                 <input
-                  id="login-password"
+                  id="signup-confirm-password"
                   type="password"
                   required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
                   className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-4 py-2.5 rounded-lg text-sm focus:border-secondary focus:outline-none transition-colors"
                 />
@@ -189,40 +285,40 @@ export default function AuthScreen() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-6 rounded-lg bg-primary text-on-primary font-label text-xs uppercase tracking-wider font-semibold hover:bg-primary-container transition-colors shadow-sm disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
+              className={`w-full py-3 px-6 rounded-lg font-label text-xs uppercase tracking-wider font-semibold transition-colors shadow-sm disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2 ${
+                isSignUp
+                  ? "bg-secondary text-on-secondary hover:bg-secondary/90"
+                  : "bg-primary text-on-primary hover:bg-primary-container"
+              }`}
             >
               {loading ? (
                 <>
                   <span className="material-symbols-outlined text-base animate-spin">
                     progress_activity
                   </span>
-                  Processing…
+                  {isSignUp ? "Creating account…" : "Signing in…"}
                 </>
               ) : (
                 <>
-                  {mode === "magic"
-                    ? "Send magic link"
-                    : isSignUp
-                    ? "Sign Up"
-                    : "Sign In"}
-                  <span className="material-symbols-outlined text-sm">arrow_forward</span>
+                  {isSignUp ? "Create Account" : "Sign In"}
+                  <span className="material-symbols-outlined text-sm">
+                    arrow_forward
+                  </span>
                 </>
               )}
             </button>
 
-            {mode === "password" && (
-              <div className="text-center mt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSignUp(!isSignUp)}
-                  className="font-label text-xs text-secondary hover:underline cursor-pointer"
-                >
-                  {isSignUp
-                    ? "Already have an account? Sign in"
-                    : "Need an account? Create one"}
-                </button>
-              </div>
-            )}
+            <div className="text-center mt-1">
+              <button
+                type="button"
+                onClick={() => switchMode(!isSignUp)}
+                className="font-label text-xs text-secondary hover:underline cursor-pointer"
+              >
+                {isSignUp
+                  ? "Already have an account? Sign in"
+                  : "Need an account? Create one"}
+              </button>
+            </div>
           </form>
         </div>
       </div>

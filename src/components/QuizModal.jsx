@@ -146,18 +146,18 @@ export default function QuizModal({ task, onClose, onPass }) {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-primary/40 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-primary/40 backdrop-blur-sm animate-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) handleClose();
       }}
     >
-      <div className="relative w-full max-w-2xl bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="relative w-full max-w-2xl bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-panel">
         {/* Header */}
         <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-0.5">
               <span className="px-2 py-0.5 rounded font-label text-[10px] uppercase font-bold bg-secondary-fixed text-on-secondary-fixed tracking-wider">
-                Quiz Gate
+                Quiz Buddy
               </span>
               <span className="px-2 py-0.5 rounded font-label text-[10px] uppercase font-bold bg-tertiary-fixed text-on-tertiary-fixed tracking-wider">
                 Pass ≥ 4/5

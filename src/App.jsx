@@ -150,26 +150,28 @@ export default function App() {
           </div>
         )}
 
-        {view === "upload" && (
-          <SyllabusUpload
-            onDone={async () => {
-              await refreshTasks();
-              setView("board");
-            }}
-          />
-        )}
+        <div key={view} className="animate-page-enter">
+          {view === "upload" && (
+            <SyllabusUpload
+              onDone={async () => {
+                await refreshTasks();
+                setView("board");
+              }}
+            />
+          )}
 
-        {view === "board" && (
-          <StudyKanban
-            tasks={tasks}
-            refreshTasks={refreshTasks}
-            onNavigate={setView}
-          />
-        )}
+          {view === "board" && (
+            <StudyKanban
+              tasks={tasks}
+              refreshTasks={refreshTasks}
+              onNavigate={setView}
+            />
+          )}
 
-        {view === "timetable" && (
-          <Timetable tasks={tasks} onNavigate={setView} />
-        )}
+          {view === "timetable" && (
+            <Timetable tasks={tasks} onNavigate={setView} />
+          )}
+        </div>
       </main>
     </div>
   );

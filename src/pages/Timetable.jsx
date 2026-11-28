@@ -172,7 +172,7 @@ export default function Timetable({ tasks = [], onNavigate }) {
       {/* Summary Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Due Today */}
-        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4">
+        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4 card-hover">
           <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
             <span className="material-symbols-outlined text-2xl">today</span>
           </div>
@@ -187,7 +187,7 @@ export default function Timetable({ tasks = [], onNavigate }) {
         </div>
 
         {/* Done Today */}
-        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4">
+        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4 card-hover">
           <div className="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
             <span className="material-symbols-outlined text-2xl">task_alt</span>
           </div>
@@ -202,7 +202,7 @@ export default function Timetable({ tasks = [], onNavigate }) {
         </div>
 
         {/* Behind Schedule */}
-        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4">
+        <div className="bg-surface-container-lowest p-5 rounded-xl border border-outline-variant/80 shadow-xs flex items-center gap-4 card-hover">
           <div className="w-12 h-12 rounded-xl bg-error-container text-on-error-container flex items-center justify-center">
             <span className="material-symbols-outlined text-2xl">warning</span>
           </div>
@@ -232,7 +232,7 @@ export default function Timetable({ tasks = [], onNavigate }) {
             {behindSchedule.map((task) => (
               <div
                 key={task.id}
-                className="bg-surface-container-lowest p-4 rounded-xl border border-error/30 shadow-xs flex flex-col justify-between"
+                className="bg-surface-container-lowest p-4 rounded-xl border border-error/30 shadow-xs flex flex-col justify-between card-hover"
               >
                 <div>
                   <div className="flex items-center justify-between mb-2">
