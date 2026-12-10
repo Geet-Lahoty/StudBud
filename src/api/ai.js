@@ -1,5 +1,5 @@
 /**
- * StudyGate – AI API Module
+ * StudBud – AI API Module
  *
  * This file contains every AI-related function the frontend needs.
  * It talks to the Supabase Edge Function ("ai") and returns

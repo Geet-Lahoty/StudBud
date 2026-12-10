@@ -1,5 +1,5 @@
 /**
- * StudyGate – Data Layer
+ * StudBud – Data Layer
  *
  * Every Supabase call for the tasks and quiz_attempts tables
  * goes through this file. Components import from here and
