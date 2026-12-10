@@ -76,16 +76,30 @@ async function callEdgeFunction(action, payload) {
       errorMsg?.includes("401") ||
       errorMsg?.toLowerCase().includes("unauthorized")
     ) {
-      throw new Error(
+      const authErr = new Error(
         "Authentication failed or session expired. Please log in again."
       );
+      authErr.status = 401;
+      throw authErr;
     }
     if (status === 429 || errorMsg?.toLowerCase().includes("rate limit")) {
-      throw new Error(
+      const rateErr = new Error(
         "AI rate limit reached. Please wait a moment and try again."
       );
+      rateErr.status = 429;
+      throw rateErr;
     }
-    throw new Error(errorMsg || "Could not reach the AI service. Please try again.");
+
+    const err = new Error(
+      errorMsg || "Could not reach the AI service. Please try again."
+    );
+    err.status = status;
+    err.isHighDemand =
+      status === 503 ||
+      /high demand|model is overloaded|currently experiencing high demand|503|unavailable/i.test(
+        errorMsg || ""
+      );
+    throw err;
   }
 
   if (data?.text !== undefined) {
@@ -247,7 +261,7 @@ const MOCK_QUIZ = {
  *
  * @returns {boolean} true if valid
  */
-function isValidQuiz(quiz) {
+export function isValidQuiz(quiz) {
   if (!quiz || !Array.isArray(quiz.questions)) return false;
   if (quiz.questions.length !== 5) return false;
 

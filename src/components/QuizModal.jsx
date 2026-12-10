@@ -8,7 +8,11 @@
  */
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { generateQuiz } from "../api/ai";
+import {
+  getCachedQuiz,
+  loadQuizForTask,
+  clearTaskQuizCache,
+} from "../api/quizCache";
 import { saveQuizAttempt, markTaskDone } from "../api/tasks";
 
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
@@ -19,8 +23,11 @@ export default function QuizModal({
   onClose,
   onPass,
 }) {
-  const [questions, setQuestions] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const initialQuiz = getCachedQuiz(task);
+  const [questions, setQuestions] = useState(
+    () => initialQuiz?.questions || null
+  );
+  const [loading, setLoading] = useState(() => !initialQuiz);
   const [error, setError] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -37,14 +44,16 @@ export default function QuizModal({
   const attemptSavedRef = useRef(false);
   const dialogRef = useRef(null);
 
-  // Load questions
+  // Load questions (uses cached/in-flight quiz if available)
   useEffect(() => {
+    if (getCachedQuiz(task)) return;
+
     let cancelled = false;
     (async () => {
       try {
         setLoading(true);
         setError(null);
-        const quiz = await generateQuiz(task.subject, task.title);
+        const quiz = await loadQuizForTask(task);
         if (!cancelled) setQuestions(quiz.questions);
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -53,7 +62,7 @@ export default function QuizModal({
       }
     })();
     return () => { cancelled = true; };
-  }, [task.subject, task.title]);
+  }, [task]);
 
   const score = results.filter((r) => r.correct).length;
   const passed = score >= 4;
@@ -135,6 +144,7 @@ export default function QuizModal({
             ? Math.max(task.quiz_score, score)
             : score;
         await markTaskDone(task.id, bestScore);
+        clearTaskQuizCache(task.id);
       }
       setSaved(true);
     } catch (err) {
@@ -144,7 +154,7 @@ export default function QuizModal({
     }
   };
 
-  // Retry with new questions
+  // Retry with new questions (always bypasses cache)
   const handleRetry = async () => {
     setFinished(false);
     setSaved(false);
@@ -157,7 +167,7 @@ export default function QuizModal({
     try {
       setLoading(true);
       setError(null);
-      const quiz = await generateQuiz(task.subject, task.title);
+      const quiz = await loadQuizForTask(task, { forceRefresh: true });
       setQuestions(quiz.questions);
     } catch (err) {
       setError(err.message);
@@ -173,6 +183,7 @@ export default function QuizModal({
       setError(null);
       await saveQuizAttempt(task.id, 5, 5, true);
       await markTaskDone(task.id, 5);
+      clearTaskQuizCache(task.id);
       onPass();
     } catch (err) {
       setError(err.message);

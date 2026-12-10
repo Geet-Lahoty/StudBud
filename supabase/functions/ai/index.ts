@@ -112,7 +112,11 @@ async function callGemini(
       ? `AI error (${upstream.status}): ${upstreamErr.message}`
       : `AI service error (${upstream.status}).`;
 
-    return jsonResponse({ error: detail }, 502);
+    const isHighDemand =
+      upstream.status === 503 ||
+      /high demand|overloaded|unavailable/i.test(detail);
+
+    return jsonResponse({ error: detail }, isHighDemand ? 503 : 502);
   }
 
   const candidates = data?.candidates as

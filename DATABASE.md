@@ -60,6 +60,7 @@ Stores every study, revision, and exam task created for a student.
 | `type` | `text` | `NOT NULL DEFAULT 'study' CHECK (type IN ('study', 'revision', 'exam'))` | Task category |
 | `status` | `text` | `NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'done'))` | Kanban column |
 | `quiz_score` | `int` | `nullable CHECK (quiz_score IS NULL OR (quiz_score >= 0 AND quiz_score <= 5))` | Passing quiz score (0–5) |
+| `cached_quiz` | `jsonb` | `nullable` | Prefetched 5-question quiz payload |
 | `created_at` | `timestamptz` | `NOT NULL DEFAULT now()` | Creation timestamp |
 
 #### SQL Definition
@@ -76,6 +77,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   status      text        NOT NULL DEFAULT 'todo'
                           CHECK (status IN ('todo', 'in_progress', 'done')),
   quiz_score  int         CHECK (quiz_score IS NULL OR (quiz_score >= 0 AND quiz_score <= 5)),
+  cached_quiz jsonb,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 

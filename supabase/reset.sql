@@ -20,6 +20,7 @@ CREATE TABLE tasks (
   status      text        NOT NULL DEFAULT 'todo'
                           CHECK (status IN ('todo', 'in_progress', 'done')),
   quiz_score  int         CHECK (quiz_score IS NULL OR (quiz_score >= 0 AND quiz_score <= 5)),
+  cached_quiz jsonb,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 

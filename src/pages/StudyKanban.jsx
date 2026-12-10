@@ -9,6 +9,12 @@
 import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { updateTaskStatus, deleteTask, deleteAllTasks } from "../api/tasks";
+import {
+  prefetchQuizForTask,
+  getCachedQuiz,
+  clearTaskQuizCache,
+  clearAllQuizCache,
+} from "../api/quizCache";
 import { subjectColor } from "../utils/subjects";
 import ErrorBanner from "../components/ErrorBanner";
 
@@ -389,6 +395,13 @@ export default function StudyKanban({
       setActionLoading(task.id);
       await updateTaskStatus(task.id, nextStatus);
       await refreshTasks();
+
+      // Background-prefetch quiz quietly when moving from To Do → In Progress
+      if (nextStatus === "in_progress" && !getCachedQuiz(task)) {
+        prefetchQuizForTask(task).then((quiz) => {
+          if (quiz) refreshTasks();
+        });
+      }
     } catch (err) {
       setLocalError(err.message || "Failed to update task status. Please try again.");
     } finally {
@@ -401,6 +414,7 @@ export default function StudyKanban({
       setLocalError(null);
       setActionLoading(task.id);
       await deleteTask(task.id);
+      clearTaskQuizCache(task.id);
       setConfirmDeleteId(null);
       setOpenMenuId(null);
       await refreshTasks();
@@ -416,6 +430,7 @@ export default function StudyKanban({
       setLocalError(null);
       setDeletingAll(true);
       await deleteAllTasks();
+      clearAllQuizCache();
       setConfirmDeleteAll(false);
       setFilter("all");
       await refreshTasks();
@@ -609,7 +624,10 @@ export default function StudyKanban({
           <QuizModal
             task={quizTask}
             attempts={attemptsByTask[quizTask.id] || []}
-            onClose={() => setQuizTask(null)}
+            onClose={() => {
+              setQuizTask(null);
+              refreshTasks();
+            }}
             onPass={handleQuizPass}
           />
         </Suspense>

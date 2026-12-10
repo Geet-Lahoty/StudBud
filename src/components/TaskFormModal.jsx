@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { createTask, updateTask } from "../api/tasks";
+import { clearTaskQuizCache } from "../api/quizCache";
 import DatePicker from "./DatePicker";
 
 const STUDY_PRESETS = [
@@ -77,6 +78,9 @@ export default function TaskFormModal({
 
     try {
       if (isEdit) {
+        if (trimmedTitle !== task.title || trimmedSubject !== task.subject) {
+          clearTaskQuizCache(task.id);
+        }
         await updateTask(task.id, payload);
       } else {
         await createTask({ ...payload, status: "todo" });

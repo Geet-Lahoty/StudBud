@@ -61,11 +61,41 @@ export async function createTask(task) {
   return data;
 }
 
-/** Update editable fields on a task. */
+/** Update editable fields on a task (clears cached_quiz if topic/subject changed). */
 export async function updateTask(id, updates) {
+  const shouldClearQuiz =
+    (updates.title !== undefined || updates.subject !== undefined) &&
+    updates.cached_quiz === undefined;
+
+  const payload = shouldClearQuiz
+    ? { ...updates, cached_quiz: null }
+    : updates;
+
+  let { data, error } = await supabase
+    .from("tasks")
+    .update(payload)
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error?.message?.includes("cached_quiz") && shouldClearQuiz) {
+    ({ data, error } = await supabase
+      .from("tasks")
+      .update(updates)
+      .eq("id", id)
+      .select()
+      .single());
+  }
+
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** Persist a prefetched quiz payload onto a task row. */
+export async function saveTaskCachedQuiz(id, quiz) {
   const { data, error } = await supabase
     .from("tasks")
-    .update(updates)
+    .update({ cached_quiz: quiz })
     .eq("id", id)
     .select()
     .single();
@@ -149,13 +179,22 @@ export async function saveQuizAttempt(taskId, score, total, passed) {
  * Called after a quiz is passed (score >= 4).
  */
 export async function markTaskDone(id, score) {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("tasks")
-    .update({ status: "done", quiz_score: score })
+    .update({ status: "done", quiz_score: score, cached_quiz: null })
     .eq("id", id)
     .select()
     .single();
 
+  if (error?.message?.includes("cached_quiz")) {
+    ({ data, error } = await supabase
+      .from("tasks")
+      .update({ status: "done", quiz_score: score })
+      .eq("id", id)
+      .select()
+      .single());
+  }
+
   if (error) throw new Error(error.message);
-  return data || [];
+  return data;
 }
