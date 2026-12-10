@@ -6,13 +6,94 @@
  *   refreshTasks – callback to reload tasks
  *   onNavigate   – navigate to another view
  */
-import { useState, useMemo, useEffect, lazy, Suspense } from "react";
-import { updateTaskStatus, deleteTask } from "../api/tasks";
+import { useState, useMemo, useEffect, useRef, lazy, Suspense } from "react";
+import { createPortal } from "react-dom";
+import { updateTaskStatus, deleteTask, deleteAllTasks } from "../api/tasks";
 import { subjectColor } from "../utils/subjects";
 import ErrorBanner from "../components/ErrorBanner";
 
 const QuizModal = lazy(() => import("../components/QuizModal"));
 const TaskFormModal = lazy(() => import("../components/TaskFormModal"));
+
+function ConfirmDeleteAllModal({ count, deleting, onCancel, onConfirm }) {
+  const cancelBtnRef = useRef(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    cancelBtnRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !deleting) {
+        onCancel();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [deleting, onCancel]);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-primary/40 backdrop-blur-sm animate-modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deleting) onCancel();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-all-title"
+        className="relative w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xl overflow-hidden animate-modal-panel p-6"
+      >
+        <div className="flex items-start gap-3 mb-4">
+          <div className="w-10 h-10 rounded-lg bg-[#F6E2E0] text-[#7D2E2A] dark:bg-[#3D2020] dark:text-[#E8B4B0] flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-xl">delete_sweep</span>
+          </div>
+          <div>
+            <h2
+              id="delete-all-title"
+              className="font-serif text-lg text-primary font-semibold leading-tight"
+            >
+              Delete all tasks?
+            </h2>
+            <p className="font-body text-sm text-on-surface-variant mt-1 leading-relaxed">
+              This will permanently remove all {count}{" "}
+              {count === 1 ? "task" : "tasks"} and their quiz attempt history.
+              This action cannot be undone.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-2">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            onClick={onCancel}
+            disabled={deleting}
+            className="px-4 py-2 border border-outline-variant rounded-lg font-label text-xs uppercase tracking-wider font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container cursor-pointer disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            disabled={deleting}
+            className="px-4 py-2 rounded-lg font-label text-xs uppercase tracking-wider font-semibold bg-[#7D2E2A] text-white dark:bg-[#B8544E] dark:text-white hover:opacity-90 cursor-pointer disabled:opacity-60"
+          >
+            {deleting ? "Deleting…" : "Delete All"}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
 
 // Urgency badge from exam_date
 function urgencyBadge(examDate) {
@@ -26,7 +107,7 @@ function urgencyBadge(examDate) {
   if (days === 0) return { label: "Exam today", cls: "bg-error text-on-error" };
   if (days === 1) return { label: "Tomorrow", cls: "bg-error text-on-error" };
   if (days === 2) return { label: "2d left", cls: "bg-error text-on-error" };
-  if (days <= 7) return { label: `${days}d left`, cls: "bg-amber-500 text-white" };
+  if (days <= 7) return { label: `${days}d left`, cls: "bg-amber-500 dark:bg-amber-600 text-white" };
   return { label: `${days}d left`, cls: "bg-tertiary-fixed text-on-tertiary-fixed" };
 }
 
@@ -74,9 +155,8 @@ function TaskCard({
 
   return (
     <article
-      className={`group relative bg-surface-container-lowest p-3.5 rounded-xl border border-outline-variant/60 card-hover animate-card-enter ${
-        isInProgress ? "shadow-md" : "shadow-xs"
-      } ${menuOpen ? "z-20" : ""}`}
+      className={`group relative bg-surface-container-lowest p-3.5 rounded-xl border border-outline-variant/60 card-hover animate-card-enter ${isInProgress ? "shadow-md" : "shadow-xs"
+        } ${menuOpen ? "z-20" : ""}`}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <span className={`px-2 py-0.5 rounded font-label text-[11px] font-semibold truncate ${subjectColor(task.subject)}`}>
@@ -172,9 +252,8 @@ function TaskCard({
       </div>
 
       <h3
-        className={`font-serif text-sm text-primary mb-1 leading-snug ${
-          isInProgress ? "font-semibold" : "font-medium"
-        }`}
+        className={`font-serif text-sm text-primary mb-1 leading-snug ${isInProgress ? "font-semibold" : "font-medium"
+          }`}
       >
         {task.title}
       </h3>
@@ -260,6 +339,8 @@ export default function StudyKanban({
   const [formState, setFormState] = useState({ open: false, task: null });
   const [openMenuId, setOpenMenuId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
   const [actionLoading, setActionLoading] = useState(null); // task id being acted on
   const [localError, setLocalError] = useState(null);
 
@@ -327,6 +408,22 @@ export default function StudyKanban({
       setLocalError(err.message || "Failed to delete task. Please try again.");
     } finally {
       setActionLoading(null);
+    }
+  };
+
+  const handleConfirmDeleteAll = async () => {
+    try {
+      setLocalError(null);
+      setDeletingAll(true);
+      await deleteAllTasks();
+      setConfirmDeleteAll(false);
+      setFilter("all");
+      await refreshTasks();
+    } catch (err) {
+      setLocalError(err.message || "Failed to delete all tasks. Please try again.");
+      setConfirmDeleteAll(false);
+    } finally {
+      setDeletingAll(false);
     }
   };
 
@@ -437,11 +534,10 @@ export default function StudyKanban({
           <button
             type="button"
             onClick={() => setFilter("all")}
-            className={`px-3 py-1 rounded-full font-label text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              filter === "all"
-                ? "bg-primary text-on-primary"
-                : "bg-surface-container text-on-surface-variant hover:text-on-surface"
-            }`}
+            className={`px-3 py-1 rounded-full font-label text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${filter === "all"
+              ? "bg-primary text-on-primary"
+              : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+              }`}
           >
             All ({tasks.length})
           </button>
@@ -450,25 +546,34 @@ export default function StudyKanban({
               key={s}
               type="button"
               onClick={() => setFilter(s)}
-              className={`px-3 py-1 rounded-full font-label text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                filter === s
-                  ? "bg-primary text-on-primary"
-                  : "bg-surface-container text-on-surface-variant hover:text-on-surface"
-              }`}
+              className={`px-3 py-1 rounded-full font-label text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${filter === s
+                ? "bg-primary text-on-primary"
+                : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+                }`}
             >
               {s}
             </button>
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setFormState({ open: true, task: null })}
-          className="px-3.5 py-1.5 bg-primary text-on-primary rounded-lg font-label text-xs uppercase tracking-wider font-semibold cursor-pointer hover:bg-primary-container transition-colors flex items-center gap-1 shrink-0"
-        >
-          <span className="material-symbols-outlined text-sm">add</span>
-          Add Task
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteAll(true)}
+            className="px-3 py-1.5 border border-outline-variant rounded-lg font-label text-xs uppercase tracking-wider font-semibold text-on-surface-variant hover:text-error hover:border-error/40 hover:bg-error-container/25 cursor-pointer transition-colors flex items-center gap-1"
+          >
+            <span className="material-symbols-outlined text-sm">delete_sweep</span>
+            Delete All
+          </button>
+          <button
+            type="button"
+            onClick={() => setFormState({ open: true, task: null })}
+            className="px-3.5 py-1.5 bg-primary text-on-primary rounded-lg font-label text-xs uppercase tracking-wider font-semibold cursor-pointer hover:bg-primary-container transition-colors flex items-center gap-1"
+          >
+            <span className="material-symbols-outlined text-sm">add</span>
+            Add Task
+          </button>
+        </div>
       </div>
 
       {/* Three columns */}
@@ -523,6 +628,15 @@ export default function StudyKanban({
             }}
           />
         </Suspense>
+      )}
+      {/* Confirm Delete All modal */}
+      {confirmDeleteAll && (
+        <ConfirmDeleteAllModal
+          count={tasks.length}
+          deleting={deletingAll}
+          onCancel={() => setConfirmDeleteAll(false)}
+          onConfirm={handleConfirmDeleteAll}
+        />
       )}
     </div>
   );

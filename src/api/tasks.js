@@ -81,6 +81,23 @@ export async function deleteTask(id) {
   if (error) throw new Error(error.message);
 }
 
+/** Delete all tasks belonging to the current user (cascades to quiz_attempts). */
+export async function deleteAllTasks() {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  let query = supabase.from("tasks").delete();
+  if (user?.id) {
+    query = query.eq("user_id", user.id);
+  } else {
+    query = query.not("id", "is", null);
+  }
+
+  const { error } = await query;
+  if (error) throw new Error(error.message);
+}
+
 /** Load all quiz attempts for the current user, newest first. */
 export async function loadQuizAttempts() {
   const { data, error } = await supabase
