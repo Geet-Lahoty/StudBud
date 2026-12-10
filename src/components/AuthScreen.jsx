@@ -6,7 +6,7 @@ import { useState } from "react";
 import { supabase } from "../supabase";
 
 export default function AuthScreen() {
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [mode, setMode] = useState("signin"); // "signin" | "signup" | "forgot"
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -15,8 +15,11 @@ export default function AuthScreen() {
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
 
-  const switchMode = (nextIsSignUp) => {
-    setIsSignUp(nextIsSignUp);
+  const isSignUp = mode === "signup";
+  const isForgot = mode === "forgot";
+
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
     setError(null);
     setMessage(null);
     setConfirmPassword("");
@@ -46,7 +49,16 @@ export default function AuthScreen() {
 
     setLoading(true);
     try {
-      if (isSignUp) {
+      if (isForgot) {
+        const { error: err } = await supabase.auth.resetPasswordForEmail(
+          trimmedEmail,
+          { redirectTo: window.location.origin }
+        );
+        if (err) throw err;
+        setMessage(
+          "If an account exists for that email, a password reset link has been sent."
+        );
+      } else if (isSignUp) {
         const { error: err, data } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
@@ -115,7 +127,9 @@ export default function AuthScreen() {
             StudBud
           </h1>
           <p className="font-body text-sm text-on-surface-variant mt-1">
-            {isSignUp ? (
+            {isForgot ? (
+              "Enter your email and we'll send a password reset link."
+            ) : isSignUp ? (
               "Create your account to build AI-powered study plans."
             ) : (
               <>
@@ -134,40 +148,42 @@ export default function AuthScreen() {
           }`}
         >
           {/* Mode Toggle with sliding pill */}
-          <div className="relative grid grid-cols-2 rounded-lg bg-surface-container-low p-1 mb-6 border border-outline-variant/60">
-            <span
-              aria-hidden="true"
-              className={`absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-md shadow-xs transition-all duration-200 ease-out ${
-                isSignUp
-                  ? "translate-x-full bg-secondary"
-                  : "translate-x-0 bg-primary"
-              }`}
-            />
-            <button
-              type="button"
-              onClick={() => switchMode(false)}
-              className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
-                !isSignUp
-                  ? "text-on-primary"
-                  : "text-on-surface-variant hover:text-on-surface"
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode(true)}
-              className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
-                isSignUp
-                  ? "text-on-secondary"
-                  : "text-on-surface-variant hover:text-on-surface"
-              }`}
-            >
-              Sign Up
-            </button>
-          </div>
+          {!isForgot && (
+            <div className="relative grid grid-cols-2 rounded-lg bg-surface-container-low p-1 mb-6 border border-outline-variant/60">
+              <span
+                aria-hidden="true"
+                className={`absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-md shadow-xs transition-all duration-200 ease-out ${
+                  isSignUp
+                    ? "translate-x-full bg-secondary"
+                    : "translate-x-0 bg-primary"
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => switchMode("signin")}
+                className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
+                  !isSignUp
+                    ? "text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className={`relative z-10 py-1.5 font-label text-xs font-semibold rounded-md transition-colors duration-200 cursor-pointer ${
+                  isSignUp
+                    ? "text-on-secondary"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                Sign Up
+              </button>
+            </div>
+          )}
 
-          <div key={isSignUp ? "signup" : "signin"} className="animate-card-enter">
+          <div key={mode} className="animate-card-enter">
           {/* Distinct Header per Mode */}
           <div className="flex items-start gap-3 mb-5">
             <div
@@ -178,15 +194,21 @@ export default function AuthScreen() {
               }`}
             >
               <span className="material-symbols-outlined text-xl">
-                {isSignUp ? "person_add" : "login"}
+                {isForgot ? "lock_reset" : isSignUp ? "person_add" : "login"}
               </span>
             </div>
             <div>
               <h2 className="font-serif text-lg text-primary font-semibold leading-tight">
-                {isSignUp ? "Create an account" : "Welcome back"}
+                {isForgot
+                  ? "Reset your password"
+                  : isSignUp
+                  ? "Create an account"
+                  : "Welcome back"}
               </h2>
               <p className="font-body text-xs text-on-surface-variant mt-0.5">
-                {isSignUp
+                {isForgot
+                  ? "We'll email you a secure link to choose a new password."
+                  : isSignUp
                   ? "Fill in your details below to get started with StudBud."
                   : "Enter your credentials to access your study board."}
               </p>
@@ -250,30 +272,43 @@ export default function AuthScreen() {
               />
             </div>
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block font-label text-xs uppercase tracking-wider text-on-surface font-semibold mb-1.5"
-              >
-                Password
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                required
-                minLength={isSignUp ? 6 : undefined}
-                autoComplete={isSignUp ? "new-password" : "current-password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-4 py-2.5 rounded-lg text-sm focus:border-secondary focus:outline-none transition-colors"
-              />
-              {isSignUp && (
-                <p className="font-label text-[11px] text-on-surface-variant mt-1">
-                  Must be at least 6 characters.
-                </p>
-              )}
-            </div>
+            {!isForgot && (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="login-password"
+                    className="block font-label text-xs uppercase tracking-wider text-on-surface font-semibold"
+                  >
+                    Password
+                  </label>
+                  {!isSignUp && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode("forgot")}
+                      className="font-label text-[11px] text-secondary hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  minLength={isSignUp ? 6 : undefined}
+                  autoComplete={isSignUp ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-4 py-2.5 rounded-lg text-sm focus:border-secondary focus:outline-none transition-colors"
+                />
+                {isSignUp && (
+                  <p className="font-label text-[11px] text-on-surface-variant mt-1">
+                    Must be at least 6 characters.
+                  </p>
+                )}
+              </div>
+            )}
 
             {isSignUp && (
               <div>
@@ -311,11 +346,19 @@ export default function AuthScreen() {
                   <span className="material-symbols-outlined text-base animate-spin">
                     progress_activity
                   </span>
-                  {isSignUp ? "Creating account…" : "Signing in…"}
+                  {isForgot
+                    ? "Sending reset link…"
+                    : isSignUp
+                    ? "Creating account…"
+                    : "Signing in…"}
                 </>
               ) : (
                 <>
-                  {isSignUp ? "Create Account" : "Sign In"}
+                  {isForgot
+                    ? "Send Reset Link"
+                    : isSignUp
+                    ? "Create Account"
+                    : "Sign In"}
                   <span className="material-symbols-outlined text-sm">
                     arrow_forward
                   </span>
@@ -326,10 +369,14 @@ export default function AuthScreen() {
             <div className="text-center mt-1">
               <button
                 type="button"
-                onClick={() => switchMode(!isSignUp)}
+                onClick={() =>
+                  switchMode(isForgot ? "signin" : isSignUp ? "signin" : "signup")
+                }
                 className="font-label text-xs text-secondary hover:underline cursor-pointer"
               >
-                {isSignUp
+                {isForgot
+                  ? "Back to Sign In"
+                  : isSignUp
                   ? "Already have an account? Sign in"
                   : "Need an account? Create one"}
               </button>

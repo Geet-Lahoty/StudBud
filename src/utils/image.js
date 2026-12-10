@@ -10,8 +10,10 @@
  */
 export function compressImage(file, maxSide = 1600, quality = 0.8) {
   return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
       let { width, height } = img;
 
       // Scale down if either dimension exceeds maxSide
@@ -26,7 +28,17 @@ export function compressImage(file, maxSide = 1600, quality = 0.8) {
       canvas.height = height;
 
       const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Image compression failed."));
+        return;
+      }
+
+      // Paint white background so transparent PNG/WebP areas don't turn black in JPEG
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
+
+      const jpegName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
 
       canvas.toBlob(
         (blob) => {
@@ -35,7 +47,7 @@ export function compressImage(file, maxSide = 1600, quality = 0.8) {
             return;
           }
           // Return a File so the rest of the pipeline sees a File object
-          const compressed = new File([blob], file.name, {
+          const compressed = new File([blob], jpegName, {
             type: "image/jpeg",
             lastModified: Date.now(),
           });
@@ -45,7 +57,10 @@ export function compressImage(file, maxSide = 1600, quality = 0.8) {
         quality
       );
     };
-    img.onerror = () => reject(new Error("Could not load the image."));
-    img.src = URL.createObjectURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not load the image."));
+    };
+    img.src = objectUrl;
   });
 }

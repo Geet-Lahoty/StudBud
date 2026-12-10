@@ -6,17 +6,23 @@
  *   onClose     – close without changes
  *   onPass      – called after quiz is passed and data saved
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { generateQuiz } from "../api/ai";
 import { saveQuizAttempt, markTaskDone } from "../api/tasks";
 
 const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 
-export default function QuizModal({ task, onClose, onPass }) {
+export default function QuizModal({
+  task,
+  attempts = [],
+  onClose,
+  onPass,
+}) {
   const [questions, setQuestions] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [showHistory, setShowHistory] = useState(false);
 
   // Quiz play state
   const [current, setCurrent] = useState(0);
@@ -27,6 +33,9 @@ export default function QuizModal({ task, onClose, onPass }) {
   // End screen
   const [finished, setFinished] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const attemptSavedRef = useRef(false);
+  const dialogRef = useRef(null);
 
   // Load questions
   useEffect(() => {
@@ -49,14 +58,39 @@ export default function QuizModal({ task, onClose, onPass }) {
   const score = results.filter((r) => r.correct).length;
   const passed = score >= 4;
 
-  // When passed, closing the modal notifies parent (onPass) to refresh tasks
+  // When passed and saved, closing the modal notifies parent (onPass) to refresh tasks
   const handleClose = () => {
-    if (passed) {
+    if (passed && saved) {
       onPass();
     } else {
       onClose();
     }
   };
+
+  // Focus management & Escape key handling for modal accessibility
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    dialogRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) {
+        previousFocus.focus();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && !saving) {
+        if (passed && saved) {
+          onPass();
+        } else {
+          onClose();
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [saving, passed, saved, onPass, onClose]);
 
   // Select an option (before confirming)
   const handleSelect = (idx) => {
@@ -81,6 +115,7 @@ export default function QuizModal({ task, onClose, onPass }) {
       setAnswered(false);
     } else {
       setFinished(true);
+      handleSaveResult();
     }
   };
 
@@ -89,10 +124,19 @@ export default function QuizModal({ task, onClose, onPass }) {
     try {
       setSaving(true);
       setError(null);
-      await saveQuizAttempt(task.id, score, 5, passed);
-      if (passed) {
-        await markTaskDone(task.id, score);
+      const totalQuestions = questions?.length || 5;
+      if (!attemptSavedRef.current) {
+        await saveQuizAttempt(task.id, score, totalQuestions, passed);
+        attemptSavedRef.current = true;
       }
+      if (passed) {
+        const bestScore =
+          task.status === "done" && task.quiz_score != null
+            ? Math.max(task.quiz_score, score)
+            : score;
+        await markTaskDone(task.id, bestScore);
+      }
+      setSaved(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -103,6 +147,8 @@ export default function QuizModal({ task, onClose, onPass }) {
   // Retry with new questions
   const handleRetry = async () => {
     setFinished(false);
+    setSaved(false);
+    attemptSavedRef.current = false;
     setCurrent(0);
     setSelected(null);
     setAnswered(false);
@@ -124,6 +170,8 @@ export default function QuizModal({ task, onClose, onPass }) {
   const handleDemoSkip = async () => {
     try {
       setSaving(true);
+      setError(null);
+      await saveQuizAttempt(task.id, 5, 5, true);
       await markTaskDone(task.id, 5);
       onPass();
     } catch (err) {
@@ -132,14 +180,6 @@ export default function QuizModal({ task, onClose, onPass }) {
       setSaving(false);
     }
   };
-
-  // Save result automatically when quiz finishes
-  useEffect(() => {
-    if (finished && questions) {
-      handleSaveResult();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finished]);
 
   const q = questions?.[current];
 
@@ -150,7 +190,14 @@ export default function QuizModal({ task, onClose, onPass }) {
         if (e.target === e.currentTarget && !saving) handleClose();
       }}
     >
-      <div className="relative w-full max-w-2xl bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-panel">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="quiz-modal-title"
+        tabIndex={-1}
+        className="relative w-full max-w-2xl bg-surface-container-lowest border border-outline-variant rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-panel focus:outline-none"
+      >
         {/* Header */}
         <div className="px-6 py-4 bg-surface-container-low border-b border-outline-variant flex items-center justify-between gap-3">
           <div>
@@ -162,19 +209,75 @@ export default function QuizModal({ task, onClose, onPass }) {
                 Pass ≥ 4/5
               </span>
             </div>
-            <h2 className="font-serif text-base text-primary font-semibold leading-snug">
+            <h2
+              id="quiz-modal-title"
+              className="font-serif text-base text-primary font-semibold leading-snug"
+            >
               {task.subject} — {task.title}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={saving}
-            className="p-1.5 text-on-surface-variant hover:text-primary rounded-lg transition-colors cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-xl">close</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {attempts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowHistory((v) => !v)}
+                className="px-2.5 py-1 rounded-lg border border-outline-variant font-label text-[11px] font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container cursor-pointer flex items-center gap-1"
+              >
+                <span className="material-symbols-outlined text-sm">history</span>
+                {attempts.length} {attempts.length === 1 ? "attempt" : "attempts"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleClose}
+              disabled={saving}
+              aria-label="Close quiz modal"
+              className="p-1.5 text-on-surface-variant hover:text-primary rounded-lg transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-xl">close</span>
+            </button>
+          </div>
         </div>
+
+        {/* Past Attempts Drawer */}
+        {showHistory && attempts.length > 0 && (
+          <div className="px-6 py-3 bg-surface-container border-b border-outline-variant/60 max-h-40 overflow-y-auto">
+            <p className="font-label text-[10px] uppercase tracking-wider font-semibold text-on-surface-variant mb-2">
+              Previous Attempts
+            </p>
+            <div className="space-y-1.5">
+              {attempts.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-center justify-between text-xs bg-surface-container-lowest px-3 py-1.5 rounded-lg border border-outline-variant/50"
+                >
+                  <span className="font-body text-on-surface-variant">
+                    {new Date(a.created_at).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-label font-semibold text-primary">
+                      {a.score}/{a.total}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-label text-[10px] font-bold uppercase ${
+                        a.passed
+                          ? "bg-tertiary-fixed text-on-tertiary-fixed"
+                          : "bg-error-container text-on-error-container"
+                      }`}
+                    >
+                      {a.passed ? "Passed" : "Failed"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Loading */}
         {loading && (
@@ -357,11 +460,15 @@ export default function QuizModal({ task, onClose, onPass }) {
             </div>
 
             <h3 className="font-serif text-2xl text-primary font-semibold mb-1">
-              Score: {score}/5 — {passed ? "PASSED! 🎉" : "Not passed"}
+              Score: {score}/{questions?.length || 5} — {passed ? "PASSED! 🎉" : "Not passed"}
             </h3>
             <p className="font-body text-sm text-on-surface-variant max-w-sm mb-6">
               {passed
-                ? "Great work! The card has been moved to Done."
+                ? saved
+                  ? "Great work! The card has been moved to Done."
+                  : saving
+                  ? "Great work! Saving your result…"
+                  : "You passed, but saving your result failed. Retry below before closing."
                 : "You need at least 4/5 to pass. Review the topic and try again."}
             </p>
 
@@ -392,9 +499,10 @@ export default function QuizModal({ task, onClose, onPass }) {
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-6 py-3 bg-primary text-on-primary font-label text-xs uppercase font-semibold rounded-lg cursor-pointer hover:bg-primary-container transition-colors shadow-sm"
+                  disabled={saving}
+                  className="px-6 py-3 bg-primary text-on-primary font-label text-xs uppercase font-semibold rounded-lg cursor-pointer hover:bg-primary-container transition-colors shadow-sm disabled:opacity-60"
                 >
-                  Back to Board
+                  {saved ? "Back to Board" : "Close"}
                 </button>
               ) : (
                 <>

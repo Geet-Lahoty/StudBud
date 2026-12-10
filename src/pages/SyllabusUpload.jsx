@@ -4,39 +4,71 @@
  * Props:
  *   onDone – called after tasks are saved to Supabase
  */
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { extractTopics, buildTasks } from "../api/ai";
 import { addTasks } from "../api/tasks";
 import { compressImage } from "../utils/image";
+import { getTodayDateString } from "../utils/dates";
+import ErrorBanner from "../components/ErrorBanner";
 
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
-function getTodayString() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+function normalizeSubjects(rawSubjects) {
+  const byName = new Map();
+  for (const item of rawSubjects) {
+    const name = String(item?.subject || "").trim() || "General";
+    const topics = Array.isArray(item?.topics)
+      ? item.topics.map((t) => String(t).trim()).filter(Boolean)
+      : [];
+    if (topics.length === 0) continue;
+
+    const existing = byName.get(name.toLowerCase());
+    if (existing) {
+      for (const topic of topics) {
+        if (!existing.topics.includes(topic)) {
+          existing.topics.push(topic);
+        }
+      }
+    } else {
+      byName.set(name.toLowerCase(), {
+        id: crypto.randomUUID?.() || `${byName.size}-${name}`,
+        subject: name,
+        topics: [...new Set(topics)],
+      });
+    }
+  }
+  return Array.from(byName.values());
 }
 
-const TODAY_STR = getTodayString();
-
 export default function SyllabusUpload({ onDone }) {
+  const todayStr = getTodayDateString();
+
   // Step: "pick" → "review" → "saving"
   const [step, setStep] = useState("pick");
 
   // Image pick
   const [preview, setPreview] = useState(null);
   const [file, setFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
   const fileRef = useRef(null);
 
   // AI extraction result
   const [subjects, setSubjects] = useState([]);
   const [examDates, setExamDates] = useState({});
+  const [newTopics, setNewTopics] = useState({});
 
   // Loading / error
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Revoke preview object URL on change or unmount
+  useEffect(() => {
+    return () => {
+      if (preview) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
 
   // ── Pick image ──
   const handleFile = async (picked) => {
@@ -46,11 +78,6 @@ export default function SyllabusUpload({ onDone }) {
       return;
     }
     setError(null);
-
-    // Revoke previous object URL if any
-    if (preview) {
-      URL.revokeObjectURL(preview);
-    }
 
     // Compress
     let compressed;
@@ -71,11 +98,12 @@ export default function SyllabusUpload({ onDone }) {
     setError(null);
     try {
       const result = await extractTopics(file);
-      setSubjects(result.subjects);
-      // Initialize exam dates (empty)
+      const normalized = normalizeSubjects(result.subjects);
+      setSubjects(normalized);
+      // Initialize exam dates keyed by stable subject id
       const dates = {};
-      result.subjects.forEach((s) => {
-        dates[s.subject] = "";
+      normalized.forEach((s) => {
+        dates[s.id] = "";
       });
       setExamDates(dates);
       setStep("review");
@@ -86,7 +114,44 @@ export default function SyllabusUpload({ onDone }) {
     }
   };
 
-  // ── Edit topics ──
+  // ── Edit subjects & topics ──
+  const updateSubjectName = (subjectIdx, value) => {
+    setSubjects((prev) =>
+      prev.map((s, idx) => (idx === subjectIdx ? { ...s, subject: value } : s))
+    );
+  };
+
+  const updateTopic = (subjectIdx, topicIdx, value) => {
+    setSubjects((prev) =>
+      prev.map((s, idx) => {
+        if (idx !== subjectIdx) return s;
+        const topics = [...s.topics];
+        topics[topicIdx] = value;
+        return { ...s, topics };
+      })
+    );
+  };
+
+  const addTopic = (subjectIdx, subjectId) => {
+    const draft = (newTopics[subjectId] || "").trim();
+    if (!draft) return;
+    setSubjects((prev) =>
+      prev.map((s, idx) =>
+        idx === subjectIdx ? { ...s, topics: [...s.topics, draft] } : s
+      )
+    );
+    setNewTopics((prev) => ({ ...prev, [subjectId]: "" }));
+  };
+
+  const addSubject = () => {
+    const id = crypto.randomUUID?.() || `subject-${Date.now()}`;
+    setSubjects((prev) => [
+      ...prev,
+      { id, subject: `Subject ${prev.length + 1}`, topics: ["New Topic"] },
+    ]);
+    setExamDates((prev) => ({ ...prev, [id]: "" }));
+  };
+
   const removeTopic = (subjectIdx, topicIdx) => {
     setSubjects((prev) => {
       const copy = structuredClone(prev);
@@ -100,9 +165,22 @@ export default function SyllabusUpload({ onDone }) {
 
   // ── Generate & save tasks ──
   const handleGeneratePlan = async () => {
-    // Validate all exam dates are set
-    for (const s of subjects) {
-      if (!examDates[s.subject]) {
+    const cleaned = subjects.map((s) => ({
+      ...s,
+      subject: s.subject.trim(),
+      topics: s.topics.map((t) => t.trim()).filter(Boolean),
+    }));
+
+    for (const s of cleaned) {
+      if (!s.subject) {
+        setError("Please give every subject a name.");
+        return;
+      }
+      if (s.topics.length === 0) {
+        setError(`Please add at least one topic for "${s.subject}".`);
+        return;
+      }
+      if (!examDates[s.id]) {
         setError(`Please set an exam date for "${s.subject}".`);
         return;
       }
@@ -112,9 +190,9 @@ export default function SyllabusUpload({ onDone }) {
     setStep("saving");
 
     try {
-      const input = subjects.map((s) => ({
+      const input = cleaned.map((s) => ({
         subject: s.subject,
-        exam_date: examDates[s.subject],
+        exam_date: examDates[s.id],
         topics: s.topics,
       }));
       const taskList = buildTasks(input);
@@ -140,27 +218,56 @@ export default function SyllabusUpload({ onDone }) {
       </div>
 
       {/* Error box */}
-      {error && (
-        <div className="mb-6 p-3 rounded-lg bg-error-container text-on-error-container text-sm flex items-center gap-2">
-          <span className="material-symbols-outlined text-base">error</span>
-          <span className="flex-1">{error}</span>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="font-label text-xs font-semibold underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <ErrorBanner
+        message={error}
+        onDismiss={() => setError(null)}
+        className="mb-6"
+      />
 
       {/* Step 1: Pick image */}
       {step === "pick" && (
         <div className="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-6 sm:p-8">
           {!preview ? (
             <div
+              role="button"
+              tabIndex={0}
+              aria-label="Choose a syllabus image"
               onClick={() => fileRef.current?.click()}
-              className="group cursor-pointer p-10 rounded-lg bg-surface-container-low border-2 border-dashed border-outline-variant hover:border-secondary transition-all flex flex-col items-center justify-center text-center"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileRef.current?.click();
+                }
+              }}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.currentTarget.contains(e.relatedTarget)) {
+                  setIsDragging(false);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+                const dropped = e.dataTransfer?.files?.[0];
+                if (dropped) handleFile(dropped);
+              }}
+              className={`group cursor-pointer p-10 rounded-lg border-2 border-dashed transition-all flex flex-col items-center justify-center text-center ${
+                isDragging
+                  ? "border-secondary bg-secondary-fixed/15"
+                  : "bg-surface-container-low border-outline-variant hover:border-secondary"
+              }`}
             >
               <div className="w-14 h-14 rounded-full bg-surface-container-lowest shadow-sm flex items-center justify-center mb-4 text-secondary">
                 <span className="material-symbols-outlined text-3xl">upload_file</span>
@@ -193,10 +300,10 @@ export default function SyllabusUpload({ onDone }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (preview) URL.revokeObjectURL(preview);
                     setPreview(null);
                     setFile(null);
                   }}
+                  aria-label="Remove selected image"
                   className="absolute top-2 right-2 p-1.5 bg-surface-container-lowest/80 rounded-lg text-on-surface-variant hover:text-error cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-lg">close</span>
@@ -247,37 +354,77 @@ export default function SyllabusUpload({ onDone }) {
             <>
               {subjects.map((s, si) => (
                 <div
-                  key={s.subject}
+                  key={s.id}
                   className="bg-surface-container-lowest rounded-xl border border-outline-variant shadow-sm p-5"
                 >
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-serif text-lg text-primary font-semibold">
-                      {s.subject}
-                    </h3>
-                    <span className="font-label text-xs text-on-surface-variant">
-                      {s.topics.length} topics
+                  <div className="flex items-center justify-between gap-3 mb-3">
+                    <input
+                      type="text"
+                      value={s.subject}
+                      onChange={(e) => updateSubjectName(si, e.target.value)}
+                      aria-label="Subject name"
+                      placeholder="Subject name"
+                      className="flex-1 font-serif text-lg text-primary font-semibold bg-transparent border-b border-outline-variant/60 focus:border-secondary focus:outline-none pb-0.5"
+                    />
+                    <span className="font-label text-xs text-on-surface-variant shrink-0">
+                      {s.topics.length} {s.topics.length === 1 ? "topic" : "topics"}
                     </span>
                   </div>
 
-                  {/* Topics */}
-                  <div className="flex flex-wrap gap-2 mb-4">
+                  {/* Topics (editable) */}
+                  <div className="flex flex-wrap gap-2 mb-3">
                     {s.topics.map((topic, ti) => (
                       <div
                         key={ti}
-                        className="flex items-center gap-1.5 px-3 py-1 bg-surface-container rounded-full border border-outline-variant/60"
+                        className="flex items-center gap-1.5 px-2.5 py-1 bg-surface-container rounded-lg border border-outline-variant/60 focus-within:border-secondary"
                       >
-                        <span className="font-body text-sm text-on-surface">
-                          {topic}
-                        </span>
+                        <input
+                          type="text"
+                          value={topic}
+                          onChange={(e) => updateTopic(si, ti, e.target.value)}
+                          aria-label={`Topic ${ti + 1}`}
+                          size={Math.max(10, Math.min(36, topic.length + 1))}
+                          className="bg-transparent font-body text-sm text-on-surface focus:outline-none"
+                        />
                         <button
                           type="button"
                           onClick={() => removeTopic(si, ti)}
+                          aria-label={`Remove ${topic || "topic"}`}
                           className="text-on-surface-variant hover:text-error cursor-pointer"
                         >
                           <span className="material-symbols-outlined text-sm">close</span>
                         </button>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Add topic */}
+                  <div className="flex items-center gap-2 mb-4">
+                    <input
+                      type="text"
+                      value={newTopics[s.id] || ""}
+                      onChange={(e) =>
+                        setNewTopics((prev) => ({
+                          ...prev,
+                          [s.id]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addTopic(si, s.id);
+                        }
+                      }}
+                      placeholder="Add another topic…"
+                      className="flex-1 max-w-xs bg-surface-container-low px-3 py-1.5 text-sm font-body text-on-surface rounded-lg border border-outline-variant focus:border-secondary focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addTopic(si, s.id)}
+                      className="px-3 py-1.5 bg-surface-container border border-outline-variant rounded-lg font-label text-xs font-semibold text-primary hover:bg-surface-container-high cursor-pointer"
+                    >
+                      + Add
+                    </button>
                   </div>
 
                   {/* Exam date */}
@@ -288,16 +435,25 @@ export default function SyllabusUpload({ onDone }) {
                     <input
                       type="date"
                       required
-                      min={TODAY_STR}
-                      value={examDates[s.subject] || ""}
+                      min={todayStr}
+                      value={examDates[s.id] || ""}
                       onChange={(e) =>
-                        setExamDates({ ...examDates, [s.subject]: e.target.value })
+                        setExamDates({ ...examDates, [s.id]: e.target.value })
                       }
                       className="flex-1 max-w-xs bg-surface-container-low px-3 py-2 text-primary font-body text-sm rounded-lg border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/20"
                     />
                   </div>
                 </div>
               ))}
+
+              <button
+                type="button"
+                onClick={addSubject}
+                className="self-start px-4 py-2 border border-dashed border-outline-variant hover:border-secondary rounded-lg font-label text-xs font-semibold text-primary hover:text-secondary cursor-pointer transition-colors flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-base">add</span>
+                Add Subject
+              </button>
 
               <div className="flex gap-3">
                 <button

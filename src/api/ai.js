@@ -11,6 +11,7 @@
  */
 
 import { supabase } from "../supabase";
+import { formatLocalDate } from "../utils/dates";
 
 // ──────────────────────────── config ────────────────────────────
 
@@ -365,7 +366,7 @@ export function buildTasks(subjectsWithDates) {
       tasks.push({
         title: topics[i],
         subject,
-        study_date: formatDate(studyDate),
+        study_date: formatLocalDate(studyDate),
         exam_date,
         type: "study",
       });
@@ -378,7 +379,7 @@ export function buildTasks(subjectsWithDates) {
     tasks.push({
       title: `Revision – ${subject}`,
       subject,
-      study_date: formatDate(revisionDate),
+      study_date: formatLocalDate(revisionDate),
       exam_date,
       type: "revision",
     });
@@ -437,18 +438,4 @@ export async function generateQuiz(subject, topic) {
   }
 
   throw new Error("The AI returned an invalid answer. Please try again.");
-}
-
-// ──────────────────────────── date util ─────────────────────────
-
-/**
- * Format a Date object as YYYY-MM-DD using local time.
- * @param {Date} d
- * @returns {string}
- */
-function formatDate(d) {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
 }

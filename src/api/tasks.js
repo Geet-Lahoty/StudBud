@@ -16,7 +16,7 @@ export async function loadTasks() {
     .order("study_date", { ascending: true });
 
   if (error) throw new Error(error.message);
-  return data;
+  return data || [];
 }
 
 /**
@@ -39,7 +39,57 @@ export async function addTasks(tasks) {
     .select();
 
   if (error) throw new Error(error.message);
+  return data || [];
+}
+
+/** Create a single task. */
+export async function createTask(task) {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { data, error } = await supabase
+    .from("tasks")
+    .insert({
+      ...task,
+      ...(user?.id ? { user_id: user.id } : {}),
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
   return data;
+}
+
+/** Update editable fields on a task. */
+export async function updateTask(id, updates) {
+  const { data, error } = await supabase
+    .from("tasks")
+    .update(updates)
+    .eq("id", id)
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** Delete a task by ID. */
+export async function deleteTask(id) {
+  const { error } = await supabase.from("tasks").delete().eq("id", id);
+
+  if (error) throw new Error(error.message);
+}
+
+/** Load all quiz attempts for the current user, newest first. */
+export async function loadQuizAttempts() {
+  const { data, error } = await supabase
+    .from("quiz_attempts")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+  return data || [];
 }
 
 /** Update only the status column of one task. */
@@ -90,5 +140,5 @@ export async function markTaskDone(id, score) {
     .single();
 
   if (error) throw new Error(error.message);
-  return data;
+  return data || [];
 }

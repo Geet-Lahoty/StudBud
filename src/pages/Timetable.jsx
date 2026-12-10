@@ -5,53 +5,79 @@
  *   tasks      – array of task objects from Supabase
  *   onNavigate – function to switch views (e.g. "board", "upload")
  */
-import { useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { subjectColor } from "../utils/subjects";
+import {
+  getTodayDateString,
+  getUpcomingDateStrings,
+  formatDateDisplay,
+} from "../utils/dates";
 
-// Subject color hashing to match Kanban board
-const SUBJECT_COLORS = [
-  "bg-blue-100 text-blue-800",
-  "bg-amber-100 text-amber-800",
-  "bg-emerald-100 text-emerald-800",
-  "bg-purple-100 text-purple-800",
-  "bg-rose-100 text-rose-800",
-  "bg-cyan-100 text-cyan-800",
-  "bg-orange-100 text-orange-800",
-  "bg-indigo-100 text-indigo-800",
-];
-
-function subjectColor(subject) {
-  let hash = 0;
-  const str = subject || "";
-  for (let i = 0; i < str.length; i++) {
-    hash = str.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return SUBJECT_COLORS[Math.abs(hash) % SUBJECT_COLORS.length];
+function UpcomingTaskCard({ task }) {
+  return (
+    <div
+      className={`p-3.5 rounded-xl border ${
+        task.status === "done"
+          ? "bg-emerald-50/40 border-emerald-200/80"
+          : "bg-surface-container-low border-outline-variant/60"
+      }`}
+    >
+      <div className="flex items-center justify-between mb-1.5">
+        <span
+          className={`px-2 py-0.5 rounded font-label text-[10px] font-semibold ${subjectColor(
+            task.subject
+          )}`}
+        >
+          {task.subject}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {task.status === "done" && (
+            <span className="px-1.5 py-0.5 rounded font-label text-[9px] font-bold bg-emerald-100 text-emerald-800">
+              Done
+            </span>
+          )}
+          <span className="font-label text-[10px] uppercase text-on-surface-variant">
+            {task.type}
+          </span>
+        </div>
+      </div>
+      <h4
+        className={`font-serif text-xs font-medium line-clamp-2 ${
+          task.status === "done"
+            ? "text-on-surface-variant line-through"
+            : "text-primary"
+        }`}
+      >
+        {task.title}
+      </h4>
+    </div>
+  );
 }
 
-function getTodayLocalDateString() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
-}
+export default function Timetable({ tasks = [], loading = false, onNavigate }) {
+  const [todayStr, setTodayStr] = useState(getTodayDateString);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
 
-function getUpcomingLocalDateStrings() {
-  const dates = [];
-  for (let i = 1; i <= 7; i++) {
-    const d = new Date();
-    d.setDate(d.getDate() + i);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    dates.push(`${yyyy}-${mm}-${dd}`);
-  }
-  return dates;
-}
+  useEffect(() => {
+    const syncDate = () => {
+      const next = getTodayDateString();
+      setTodayStr((prev) => (prev === next ? prev : next));
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncDate();
+    };
+    window.addEventListener("focus", syncDate);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("focus", syncDate);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, []);
 
-export default function Timetable({ tasks = [], onNavigate }) {
-  const todayStr = useMemo(() => getTodayLocalDateString(), []);
-  const upcomingDateStrings = useMemo(() => getUpcomingLocalDateStrings(), []);
+  const upcomingDateStrings = useMemo(
+    () => getUpcomingDateStrings(todayStr),
+    [todayStr]
+  );
 
   // Filter tasks into categories
   const dueToday = useMemo(
@@ -80,33 +106,97 @@ export default function Timetable({ tasks = [], onNavigate }) {
   const completionPercentage =
     totalTasks > 0 ? Math.round((totalDone / totalTasks) * 100) : 0;
 
-  // Group upcoming tasks by date
+  // Subject summary (exam countdown + completion)
+  const subjectSummaries = useMemo(() => {
+    const map = new Map();
+    const [y, m, d] = todayStr.split("-").map(Number);
+    const todayDate = new Date(y, m - 1, d);
+
+    for (const t of tasks) {
+      const subj = t.subject || "General";
+      if (!map.has(subj)) {
+        map.set(subj, {
+          subject: subj,
+          total: 0,
+          done: 0,
+          examDate: null,
+        });
+      }
+      const entry = map.get(subj);
+      entry.total += 1;
+      if (t.status === "done") entry.done += 1;
+      if (t.exam_date && (!entry.examDate || t.exam_date < entry.examDate)) {
+        entry.examDate = t.exam_date;
+      }
+    }
+
+    return Array.from(map.values())
+      .map((entry) => {
+        let daysLeft = null;
+        if (entry.examDate) {
+          const exam = new Date(entry.examDate + "T00:00:00");
+          daysLeft = Math.ceil((exam - todayDate) / (1000 * 60 * 60 * 24));
+        }
+        return { ...entry, daysLeft };
+      })
+      .sort((a, b) => {
+        if (a.examDate && b.examDate) return a.examDate.localeCompare(b.examDate);
+        if (a.examDate) return -1;
+        if (b.examDate) return 1;
+        return a.subject.localeCompare(b.subject);
+      });
+  }, [tasks, todayStr]);
+
+  // Group upcoming tasks by date (next 7 days vs beyond 7 days)
   const upcomingGrouped = useMemo(() => {
     const groups = {};
     for (const dStr of upcomingDateStrings) {
       groups[dStr] = [];
     }
     for (const t of tasks) {
-      if (t.study_date && upcomingDateStrings.includes(t.study_date)) {
+      if (t.study_date && Object.hasOwn(groups, t.study_date)) {
         groups[t.study_date].push(t);
       }
     }
     return groups;
   }, [tasks, upcomingDateStrings]);
 
-  const formatDateDisplay = (dateStr) => {
-    try {
-      const parts = dateStr.split("-");
-      const d = new Date(parts[0], parts[1] - 1, parts[2]);
-      return d.toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      });
-    } catch {
-      return dateStr;
+  const laterDatesGrouped = useMemo(() => {
+    const last7Day = upcomingDateStrings[upcomingDateStrings.length - 1];
+    const groups = {};
+    for (const t of tasks) {
+      if (t.study_date && t.study_date > last7Day) {
+        if (!groups[t.study_date]) groups[t.study_date] = [];
+        groups[t.study_date].push(t);
+      }
     }
-  };
+    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
+  }, [tasks, upcomingDateStrings]);
+
+  const unscheduledTasks = useMemo(
+    () => tasks.filter((t) => !t.study_date),
+    [tasks]
+  );
+
+  const laterTaskCount = useMemo(
+    () =>
+      laterDatesGrouped.reduce((acc, [, list]) => acc + list.length, 0) +
+      unscheduledTasks.length,
+    [laterDatesGrouped, unscheduledTasks]
+  );
+
+  if (loading && tasks.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 px-4 gap-3">
+        <span className="material-symbols-outlined text-4xl text-secondary animate-spin">
+          progress_activity
+        </span>
+        <span className="font-label text-sm text-on-surface-variant">
+          Loading schedule…
+        </span>
+      </div>
+    );
+  }
 
   if (tasks.length === 0) {
     return (
@@ -216,6 +306,74 @@ export default function Timetable({ tasks = [], onNavigate }) {
           </div>
         </div>
       </div>
+
+      {/* Subject Exam Countdowns */}
+      {subjectSummaries.length > 0 && (
+        <section className="bg-surface-container-lowest border border-outline-variant/80 rounded-2xl p-6 shadow-xs">
+          <div className="flex items-center gap-2 pb-3 mb-4 border-b border-outline-variant/40">
+            <span className="material-symbols-outlined text-primary text-xl">
+              event_upcoming
+            </span>
+            <h2 className="font-serif text-lg text-primary font-semibold">
+              Subject Exam Countdowns
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {subjectSummaries.map((subj) => {
+              const pct = Math.round((subj.done / subj.total) * 100);
+              return (
+                <div
+                  key={subj.subject}
+                  className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/60 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded font-label text-[11px] font-semibold truncate ${subjectColor(
+                        subj.subject
+                      )}`}
+                    >
+                      {subj.subject}
+                    </span>
+                    {subj.daysLeft !== null ? (
+                      <span
+                        className={`px-2 py-0.5 rounded font-label text-[10px] font-bold shrink-0 ${
+                          subj.daysLeft <= 2
+                            ? "bg-error text-on-error"
+                            : subj.daysLeft <= 7
+                            ? "bg-amber-500 text-white"
+                            : "bg-tertiary-fixed text-on-tertiary-fixed"
+                        }`}
+                      >
+                        {subj.daysLeft < 0
+                          ? "Exam passed"
+                          : subj.daysLeft === 0
+                          ? "Exam today"
+                          : `${subj.daysLeft}d left`}
+                      </span>
+                    ) : (
+                      <span className="font-label text-[10px] text-on-surface-variant">
+                        No exam date
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-on-surface-variant font-body">
+                    <span>
+                      {subj.done}/{subj.total} completed ({pct}%)
+                    </span>
+                    {subj.examDate && <span>{formatDateDisplay(subj.examDate)}</span>}
+                  </div>
+                  <div className="w-full h-1.5 bg-surface-container-high rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-secondary rounded-full transition-all duration-500"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Behind Schedule Section (Red accent with actions) */}
       {behindSchedule.length > 0 && (
@@ -349,15 +507,30 @@ export default function Timetable({ tasks = [], onNavigate }) {
         )}
       </section>
 
-      {/* Upcoming (Next 7 Days) */}
+      {/* Upcoming Schedule */}
       <section className="bg-surface-container-lowest border border-outline-variant/80 rounded-2xl p-6 shadow-xs">
-        <div className="flex items-center gap-2 pb-3 mb-6 border-b border-outline-variant/40">
-          <span className="material-symbols-outlined text-primary text-xl">
-            date_range
-          </span>
-          <h2 className="font-serif text-lg text-primary font-semibold">
-            Upcoming Schedule (Next 7 Days)
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-6 border-b border-outline-variant/40">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-primary text-xl">
+              date_range
+            </span>
+            <h2 className="font-serif text-lg text-primary font-semibold">
+              {showAllUpcoming
+                ? "Full Upcoming Schedule"
+                : "Upcoming Schedule (Next 7 Days)"}
+            </h2>
+          </div>
+          {laterTaskCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowAllUpcoming((v) => !v)}
+              className="px-3 py-1 rounded-lg border border-outline-variant font-label text-xs font-semibold text-primary hover:bg-surface-container cursor-pointer transition-colors"
+            >
+              {showAllUpcoming
+                ? "Show Next 7 Days Only"
+                : `Show All Upcoming (+${laterTaskCount})`}
+            </button>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -378,49 +551,46 @@ export default function Timetable({ tasks = [], onNavigate }) {
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     {dateTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className={`p-3.5 rounded-xl border ${
-                          task.status === "done"
-                            ? "bg-emerald-50/40 border-emerald-200/80"
-                            : "bg-surface-container-low border-outline-variant/60"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded font-label text-[10px] font-semibold ${subjectColor(
-                              task.subject
-                            )}`}
-                          >
-                            {task.subject}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {task.status === "done" && (
-                              <span className="px-1.5 py-0.5 rounded font-label text-[9px] font-bold bg-emerald-100 text-emerald-800">
-                                Done
-                              </span>
-                            )}
-                            <span className="font-label text-[10px] uppercase text-on-surface-variant">
-                              {task.type}
-                            </span>
-                          </div>
-                        </div>
-                        <h4
-                          className={`font-serif text-xs font-medium line-clamp-2 ${
-                            task.status === "done"
-                              ? "text-on-surface-variant line-through"
-                              : "text-primary"
-                          }`}
-                        >
-                          {task.title}
-                        </h4>
-                      </div>
+                      <UpcomingTaskCard key={task.id} task={task} />
                     ))}
                   </div>
                 )}
               </div>
             );
           })}
+
+          {showAllUpcoming &&
+            laterDatesGrouped.map(([dStr, dateTasks]) => (
+              <div key={dStr} className="border-l-2 border-outline-variant pl-4 py-1">
+                <h3 className="font-serif text-sm font-bold text-primary mb-2">
+                  {formatDateDisplay(dStr)}{" "}
+                  <span className="text-xs font-normal font-body text-on-surface-variant">
+                    ({dateTasks.length} {dateTasks.length === 1 ? "task" : "tasks"})
+                  </span>
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {dateTasks.map((task) => (
+                    <UpcomingTaskCard key={task.id} task={task} />
+                  ))}
+                </div>
+              </div>
+            ))}
+
+          {showAllUpcoming && unscheduledTasks.length > 0 && (
+            <div className="border-l-2 border-outline-variant/60 pl-4 py-1">
+              <h3 className="font-serif text-sm font-bold text-primary mb-2">
+                Unscheduled{" "}
+                <span className="text-xs font-normal font-body text-on-surface-variant">
+                  ({unscheduledTasks.length} {unscheduledTasks.length === 1 ? "task" : "tasks"})
+                </span>
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {unscheduledTasks.map((task) => (
+                  <UpcomingTaskCard key={task.id} task={task} />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>
