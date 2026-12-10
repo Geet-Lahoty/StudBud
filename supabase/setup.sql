@@ -1,14 +1,10 @@
--- StudyGate – Complete Database Setup & Reset
+-- StudBud – Safe Idempotent Database Setup
 -- Run this in the Supabase SQL Editor (https://app.supabase.com/)
--- This script cleanly resets existing tables and recreates the schema with all constraints and RLS.
+-- Safe to re-run: preserves existing tables and data.
+-- For a destructive dev-only wipe and recreate, use supabase/reset.sql instead.
 
--- ── 1. Teardown existing tables (Full Reset) ─────────────────────────
-DROP TABLE IF EXISTS quiz_attempts CASCADE;
-DROP TABLE IF EXISTS tasks CASCADE;
-DROP TABLE IF EXISTS projects CASCADE; -- cleans up legacy projects table if present
-
--- ── 2. Create tasks table ───────────────────────────────────────────
-CREATE TABLE tasks (
+-- ── 1. Create tasks table ───────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS tasks (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid        NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   title       text        NOT NULL,
@@ -19,32 +15,32 @@ CREATE TABLE tasks (
                           CHECK (type IN ('study', 'revision', 'exam')),
   status      text        NOT NULL DEFAULT 'todo'
                           CHECK (status IN ('todo', 'in_progress', 'done')),
-  quiz_score  int,
+  quiz_score  int         CHECK (quiz_score IS NULL OR (quiz_score >= 0 AND quiz_score <= 5)),
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
 -- Index for ordering by study_date and querying per user
-CREATE INDEX idx_tasks_user_date ON tasks (user_id, study_date);
+CREATE INDEX IF NOT EXISTS idx_tasks_user_date ON tasks (user_id, study_date);
 
--- ── 3. Create quiz_attempts table ───────────────────────────────────
-CREATE TABLE quiz_attempts (
+-- ── 2. Create quiz_attempts table ───────────────────────────────────
+CREATE TABLE IF NOT EXISTS quiz_attempts (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid        NOT NULL DEFAULT auth.uid() REFERENCES auth.users(id) ON DELETE CASCADE,
   task_id     uuid        NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-  score       int         NOT NULL,
-  total       int         NOT NULL DEFAULT 5,
+  score       int         NOT NULL CHECK (score >= 0 AND score <= total),
+  total       int         NOT NULL DEFAULT 5 CHECK (total > 0),
   passed      boolean     NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
 -- Index for querying attempts per user and task
-CREATE INDEX idx_quiz_attempts_user_task ON quiz_attempts (user_id, task_id);
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_task ON quiz_attempts (user_id, task_id);
 
--- ── 4. Enable Row Level Security (RLS) ──────────────────────────────
+-- ── 3. Enable Row Level Security (RLS) ──────────────────────────────
 ALTER TABLE tasks          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE quiz_attempts  ENABLE ROW LEVEL SECURITY;
 
--- ── 5. RLS Policies ─────────────────────────────────────────────────
+-- ── 4. RLS Policies ─────────────────────────────────────────────────
 DROP POLICY IF EXISTS "Users manage own tasks" ON tasks;
 CREATE POLICY "Users manage own tasks" ON tasks
   FOR ALL

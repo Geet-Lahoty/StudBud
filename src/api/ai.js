@@ -15,9 +15,7 @@ import { supabase } from "../supabase";
 // ──────────────────────────── config ────────────────────────────
 
 /** When true, functions return fake data instead of hitting the Edge Function. */
-const USE_MOCK =
-  import.meta.env.VITE_USE_MOCK === "true" ||
-  import.meta.env.USE_MOCK === "true";
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === "true";
 
 // ──────────────────────────── helpers ───────────────────────────
 
@@ -62,6 +60,7 @@ async function callEdgeFunction(action, payload) {
 
   if (error) {
     let errorMsg = error.message;
+    const status = error.context?.status;
     try {
       if (error.context && typeof error.context.json === "function") {
         const body = await error.context.json();
@@ -72,11 +71,17 @@ async function callEdgeFunction(action, payload) {
     }
 
     if (
+      status === 401 ||
       errorMsg?.includes("401") ||
       errorMsg?.toLowerCase().includes("unauthorized")
     ) {
       throw new Error(
         "Authentication failed or session expired. Please log in again."
+      );
+    }
+    if (status === 429 || errorMsg?.toLowerCase().includes("rate limit")) {
+      throw new Error(
+        "AI rate limit reached. Please wait a moment and try again."
       );
     }
     throw new Error(errorMsg || "Could not reach the AI service. Please try again.");
@@ -230,40 +235,6 @@ const MOCK_QUIZ = {
   ],
 };
 
-// ──────────────────────────── prompts ───────────────────────────
-
-const EXTRACTION_PROMPT = `You are helping a university student plan exam preparation.
-Look at the attached syllabus image and extract the study topics for each subject.
-
-Return ONLY valid JSON, with no extra text and no markdown fences, in exactly this format:
-{"subjects":[{"subject":"Subject name","topics":["Topic 1","Topic 2"]}]}
-
-Rules:
-- Group topics under the correct subject.
-- Use short topic names (under 60 characters).
-- Merge very small sub-topics into one topic.
-- Use between 1 and 12 topics per subject.
-- If the image is unreadable or is not a syllabus, return {"subjects":[]}.`;
-
-function quizPrompt(subject, topic) {
-  return `You are an exam question writer for university students.
-Write 5 multiple-choice questions on this topic.
-
-Subject: ${subject}
-Topic: ${topic}
-
-Return ONLY valid JSON, with no extra text and no markdown fences, in exactly this format:
-{"questions":[{"question":"...","options":["A","B","C","D"],"answer_index":0,"explanation":"one short sentence"}]}
-
-Rules:
-- Exactly 5 questions, each with exactly 4 options.
-- Exactly one option is correct. answer_index is the position (0 to 3) of the correct option.
-- Vary the position of the correct answer across questions.
-- University exam difficulty, mix of concept and application questions.
-- The wrong options must be plausible, not silly.
-- Do not use "all of the above" or "none of the above".`;
-}
-
 // ──────────────────────────── validation ────────────────────────
 
 /**
@@ -318,20 +289,14 @@ export async function extractTopics(syllabusFile) {
   const imagePart = await fileToPart(syllabusFile);
 
   // First attempt
-  let text = await callEdgeFunction("extractTopics", {
-    imagePart,
-    prompt: EXTRACTION_PROMPT,
-  });
+  let text = await callEdgeFunction("extractTopics", { imagePart });
   let result;
 
   try {
     result = parseJson(text);
   } catch {
     // Retry once if JSON was bad
-    text = await callEdgeFunction("extractTopics", {
-      imagePart,
-      prompt: EXTRACTION_PROMPT,
-    });
+    text = await callEdgeFunction("extractTopics", { imagePart });
     result = parseJson(text); // throws if still bad
   }
 
@@ -439,13 +404,10 @@ export async function generateQuiz(subject, topic) {
     return structuredClone(MOCK_QUIZ);
   }
 
-  const prompt = quizPrompt(subject, topic);
-
   // First attempt
   let text = await callEdgeFunction("generateQuiz", {
     subject,
     topic,
-    prompt,
   });
   let quiz;
 
@@ -456,19 +418,17 @@ export async function generateQuiz(subject, topic) {
     text = await callEdgeFunction("generateQuiz", {
       subject,
       topic,
-      prompt,
     });
     quiz = parseJson(text); // throws if still bad
   }
 
   if (isValidQuiz(quiz)) return quiz;
 
-  // Validation failed – retry once with same prompt
+  // Validation failed – retry once
   try {
     text = await callEdgeFunction("generateQuiz", {
       subject,
       topic,
-      prompt,
     });
     quiz = parseJson(text);
     if (isValidQuiz(quiz)) return quiz;

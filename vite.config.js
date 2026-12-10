@@ -4,5 +4,5 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  envPrefix: ["VITE_", "SUPABASE_"],
+  envPrefix: ["VITE_", "SUPABASE_URL", "SUPABASE_ANON_KEY"],
 });
