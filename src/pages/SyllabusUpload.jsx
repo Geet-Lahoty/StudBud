@@ -66,7 +66,9 @@ export default function SyllabusUpload({ onDone }) {
 
   // Loading / error
   const [loading, setLoading] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(null);
   const [error, setError] = useState(null);
+  const extractAbortRef = useRef(null);
 
   // Revoke preview object URL on change or unmount
   useEffect(() => {
@@ -76,6 +78,12 @@ export default function SyllabusUpload({ onDone }) {
       }
     };
   }, [preview]);
+
+  useEffect(() => {
+    return () => {
+      extractAbortRef.current?.abort();
+    };
+  }, []);
 
   // ── Pick image ──
   const handleFile = async (picked) => {
@@ -101,10 +109,18 @@ export default function SyllabusUpload({ onDone }) {
   // ── Extract topics ──
   const handleExtract = async () => {
     if (!file) return;
+    extractAbortRef.current?.abort();
+    const controller = new AbortController();
+    extractAbortRef.current = controller;
+
     setLoading(true);
     setError(null);
+    setSlowNotice(null);
     try {
-      const result = await extractTopics(file);
+      const result = await extractTopics(file, {
+        signal: controller.signal,
+        onSlowRetry: (msg) => setSlowNotice(msg),
+      });
       const normalized = normalizeSubjects(result.subjects);
       setSubjects(normalized);
       // Initialize exam dates keyed by stable subject id
@@ -115,8 +131,11 @@ export default function SyllabusUpload({ onDone }) {
       setExamDates(dates);
       setStep("review");
     } catch (err) {
-      setError(err.message);
+      if (err?.name !== "AbortError") {
+        setError(err.message);
+      }
     } finally {
+      setSlowNotice(null);
       setLoading(false);
     }
   };
@@ -336,6 +355,11 @@ export default function SyllabusUpload({ onDone }) {
                   </>
                 )}
               </button>
+              {loading && slowNotice && (
+                <p className="text-center font-body text-xs text-secondary animate-card-enter">
+                  {slowNotice}
+                </p>
+              )}
             </div>
           )}
         </div>
