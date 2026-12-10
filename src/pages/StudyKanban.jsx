@@ -32,15 +32,15 @@ function urgencyBadge(examDate) {
 
 function Column({ title, count, dotColor, items, renderCard }) {
   return (
-    <div className="flex flex-col bg-surface-container-low rounded-2xl p-4 xl:p-5 shadow-sm border border-outline-variant/80">
-      <div className="flex items-center gap-2 pb-3 mb-3 border-b border-outline-variant/40">
+    <div className="flex flex-col bg-surface-container-low rounded-2xl p-4 xl:p-5 shadow-sm border border-outline-variant/80 max-h-[65vh] lg:max-h-[calc(100vh-11.5rem)]">
+      <div className="flex items-center gap-2 pb-3 mb-2 border-b border-outline-variant/40 shrink-0">
         <span className={`w-3 h-3 rounded-full ${dotColor}`} />
         <h2 className="font-serif text-lg text-primary font-semibold">{title}</h2>
         <span className="px-2 py-0.5 rounded-full font-label text-xs bg-surface-container-highest text-on-surface-variant font-medium">
           {count}
         </span>
       </div>
-      <div className="flex flex-col gap-3">
+      <div className="flex-1 min-h-0 overflow-y-auto column-scroll flex flex-col gap-3 pt-1 pb-3 pr-1">
         {items.length === 0 && (
           <p className="font-body text-xs text-on-surface-variant text-center py-6">
             No tasks

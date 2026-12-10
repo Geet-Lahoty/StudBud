@@ -10,8 +10,15 @@ import { addTasks } from "../api/tasks";
 import { compressImage } from "../utils/image";
 import { getTodayDateString } from "../utils/dates";
 import ErrorBanner from "../components/ErrorBanner";
+import DatePicker from "../components/DatePicker";
 
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const EXAM_PRESETS = [
+  { label: "Tomorrow", days: 1 },
+  { label: "7 days", days: 7 },
+  { label: "14 days", days: 14 },
+  { label: "30 days", days: 30 },
+];
 
 function normalizeSubjects(rawSubjects) {
   const byName = new Map();
@@ -428,19 +435,23 @@ export default function SyllabusUpload({ onDone }) {
                   </div>
 
                   {/* Exam date */}
-                  <div className="flex items-center gap-3">
-                    <label className="font-label text-xs uppercase tracking-wider text-on-surface font-semibold shrink-0">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label
+                      htmlFor={`exam-date-${s.id}`}
+                      className="font-label text-xs uppercase tracking-wider text-on-surface font-semibold shrink-0"
+                    >
                       Exam date
                     </label>
-                    <input
-                      type="date"
-                      required
-                      min={todayStr}
+                    <DatePicker
+                      id={`exam-date-${s.id}`}
                       value={examDates[s.id] || ""}
-                      onChange={(e) =>
-                        setExamDates({ ...examDates, [s.id]: e.target.value })
+                      minDate={todayStr}
+                      placeholder="Select exam deadline…"
+                      presets={EXAM_PRESETS}
+                      onChange={(val) =>
+                        setExamDates({ ...examDates, [s.id]: val })
                       }
-                      className="flex-1 max-w-xs bg-surface-container-low px-3 py-2 text-primary font-body text-sm rounded-lg border border-outline-variant focus:outline-none focus:ring-2 focus:ring-secondary/20"
+                      className="flex-1 min-w-[220px] max-w-xs"
                     />
                   </div>
                 </div>

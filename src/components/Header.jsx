@@ -1,12 +1,12 @@
 /**
  * Header – Top navigation bar.
- * Shows Board / Timetable / Upload tabs, user email, and logout.
+ * Shows Upload / Board / Timetable tabs, user email, and logout.
  */
 export default function Header({ view, onNavigate, onLogout, userEmail }) {
   const tabs = [
+    { id: "upload", label: "Upload", icon: "upload_file" },
     { id: "board", label: "Board", icon: "view_kanban" },
     { id: "timetable", label: "Timetable", icon: "calendar_month" },
-    { id: "upload", label: "Upload", icon: "upload_file" },
   ];
 
   // Show first two letters of email as avatar

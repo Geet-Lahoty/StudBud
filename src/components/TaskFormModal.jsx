@@ -1,6 +1,21 @@
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { createTask, updateTask } from "../api/tasks";
+import DatePicker from "./DatePicker";
+
+const STUDY_PRESETS = [
+  { label: "Today", days: 0 },
+  { label: "Tomorrow", days: 1 },
+  { label: "3 days", days: 3 },
+  { label: "7 days", days: 7 },
+];
+
+const EXAM_PRESETS = [
+  { label: "7 days", days: 7 },
+  { label: "14 days", days: 14 },
+  { label: "30 days", days: 30 },
+  { label: "60 days", days: 60 },
+];
 
 export default function TaskFormModal({
   task = null,
@@ -184,12 +199,13 @@ export default function TaskFormModal({
               >
                 Planned study date
               </label>
-              <input
+              <DatePicker
                 id="task-study-date"
-                type="date"
                 value={studyDate}
-                onChange={(e) => setStudyDate(e.target.value)}
-                className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-3.5 py-2 rounded-lg text-sm font-body focus:border-secondary focus:outline-none"
+                onChange={setStudyDate}
+                placeholder="Select study date…"
+                presets={STUDY_PRESETS}
+                allowClear
               />
             </div>
 
@@ -200,12 +216,13 @@ export default function TaskFormModal({
               >
                 Exam date
               </label>
-              <input
+              <DatePicker
                 id="task-exam-date"
-                type="date"
                 value={examDate}
-                onChange={(e) => setExamDate(e.target.value)}
-                className="w-full bg-surface-container-low border border-outline-variant text-on-surface px-3.5 py-2 rounded-lg text-sm font-body focus:border-secondary focus:outline-none"
+                onChange={setExamDate}
+                placeholder="Select exam date…"
+                presets={EXAM_PRESETS}
+                allowClear
               />
             </div>
           </div>
