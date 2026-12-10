@@ -28,7 +28,6 @@ export default function QuizModal({
     () => initialQuiz?.questions || null
   );
   const [loading, setLoading] = useState(() => !initialQuiz);
-  const [slowNotice, setSlowNotice] = useState(null);
   const [error, setError] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -44,46 +43,26 @@ export default function QuizModal({
   const [saved, setSaved] = useState(false);
   const attemptSavedRef = useRef(false);
   const dialogRef = useRef(null);
-  const retryAbortRef = useRef(null);
 
   // Load questions (uses cached/in-flight quiz if available)
   useEffect(() => {
     if (getCachedQuiz(task)) return;
 
-    const controller = new AbortController();
     let cancelled = false;
     (async () => {
       try {
         setLoading(true);
         setError(null);
-        setSlowNotice(null);
-        const quiz = await loadQuizForTask(task, {
-          signal: controller.signal,
-          onSlowRetry: (msg) => {
-            if (!cancelled) setSlowNotice(msg);
-          },
-        });
+        const quiz = await loadQuizForTask(task);
         if (!cancelled) setQuestions(quiz.questions);
       } catch (err) {
-        if (!cancelled && err?.name !== "AbortError") setError(err.message);
+        if (!cancelled) setError(err.message);
       } finally {
-        if (!cancelled) {
-          setSlowNotice(null);
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
+    return () => { cancelled = true; };
   }, [task]);
-
-  useEffect(() => {
-    return () => {
-      retryAbortRef.current?.abort();
-    };
-  }, []);
 
   const score = results.filter((r) => r.correct).length;
   const passed = score >= 4;
@@ -177,10 +156,6 @@ export default function QuizModal({
 
   // Retry with new questions (always bypasses cache)
   const handleRetry = async () => {
-    retryAbortRef.current?.abort();
-    const controller = new AbortController();
-    retryAbortRef.current = controller;
-
     setFinished(false);
     setSaved(false);
     attemptSavedRef.current = false;
@@ -192,17 +167,11 @@ export default function QuizModal({
     try {
       setLoading(true);
       setError(null);
-      setSlowNotice(null);
-      const quiz = await loadQuizForTask(task, {
-        forceRefresh: true,
-        signal: controller.signal,
-        onSlowRetry: (msg) => setSlowNotice(msg),
-      });
+      const quiz = await loadQuizForTask(task, { forceRefresh: true });
       setQuestions(quiz.questions);
     } catch (err) {
-      if (err?.name !== "AbortError") setError(err.message);
+      setError(err.message);
     } finally {
-      setSlowNotice(null);
       setLoading(false);
     }
   };
@@ -323,18 +292,13 @@ export default function QuizModal({
 
         {/* Loading */}
         {loading && (
-          <div className="flex-1 flex flex-col items-center justify-center py-16 gap-3 px-6 text-center">
+          <div className="flex-1 flex flex-col items-center justify-center py-16 gap-3">
             <span className="material-symbols-outlined text-4xl text-secondary animate-spin">
               progress_activity
             </span>
             <span className="font-label text-sm text-on-surface-variant">
               Generating questions…
             </span>
-            {slowNotice && (
-              <p className="font-body text-xs text-secondary max-w-sm animate-card-enter">
-                {slowNotice}
-              </p>
-            )}
           </div>
         )}
 

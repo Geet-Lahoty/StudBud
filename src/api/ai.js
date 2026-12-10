@@ -50,47 +50,11 @@ function fileToPart(file) {
   });
 }
 
-const HIGH_DEMAND_RETRY_DELAYS = [3000, 6000, 12000, 20000, 30000, 30000];
-export const SLOW_AI_MESSAGE =
-  "The AI service is taking longer to respond due to high demand, please wait…";
-
-export function isHighDemandError(err) {
-  if (!err) return false;
-  if (err.isHighDemand || err.status === 503) return true;
-  return /high demand|model is overloaded|currently experiencing high demand|503|unavailable/i.test(
-    err.message || ""
-  );
-}
-
-function sleep(ms, signal) {
-  return new Promise((resolve) => {
-    if (signal?.aborted) {
-      resolve();
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-function createAbortError() {
-  const err = new Error("Aborted");
-  err.name = "AbortError";
-  return err;
-}
-
 /**
- * Single invocation of the deployed Supabase Edge Function 'ai'.
+ * Invoke the deployed Supabase Edge Function 'ai'.
  * Supabase client automatically attaches the active user's session JWT.
  */
-async function invokeEdgeFunctionOnce(action, payload) {
+async function callEdgeFunction(action, payload) {
   const { data, error } = await supabase.functions.invoke("ai", {
     body: { action, payload },
   });
@@ -147,27 +111,6 @@ async function invokeEdgeFunctionOnce(action, payload) {
   }
 
   throw new Error("The AI returned an empty response. Please try again.");
-}
-
-/**
- * Invoke Edge Function with automatic background retries on 503 / High Demand.
- * Aborts immediately on any other error or when `signal` is aborted.
- */
-async function callEdgeFunction(action, payload, { signal, onSlowRetry } = {}) {
-  for (let attempt = 0; attempt <= HIGH_DEMAND_RETRY_DELAYS.length; attempt++) {
-    if (signal?.aborted) throw createAbortError();
-
-    try {
-      return await invokeEdgeFunctionOnce(action, payload);
-    } catch (err) {
-      if (signal?.aborted) throw createAbortError();
-      if (!isHighDemandError(err) || attempt >= HIGH_DEMAND_RETRY_DELAYS.length) {
-        throw err;
-      }
-      onSlowRetry?.(SLOW_AI_MESSAGE, attempt + 1);
-      await sleep(HIGH_DEMAND_RETRY_DELAYS[attempt], signal);
-    }
-  }
 }
 
 /**
@@ -350,7 +293,7 @@ export function isValidQuiz(quiz) {
  * @param {File} syllabusFile  PNG, JPEG or WebP image of a syllabus.
  * @returns {Promise<{subjects: Array}>}
  */
-export async function extractTopics(syllabusFile, options = {}) {
+export async function extractTopics(syllabusFile) {
   // --- mock mode ---
   if (USE_MOCK) {
     await mockDelay();
@@ -361,14 +304,14 @@ export async function extractTopics(syllabusFile, options = {}) {
   const imagePart = await fileToPart(syllabusFile);
 
   // First attempt
-  let text = await callEdgeFunction("extractTopics", { imagePart }, options);
+  let text = await callEdgeFunction("extractTopics", { imagePart });
   let result;
 
   try {
     result = parseJson(text);
   } catch {
     // Retry once if JSON was bad
-    text = await callEdgeFunction("extractTopics", { imagePart }, options);
+    text = await callEdgeFunction("extractTopics", { imagePart });
     result = parseJson(text); // throws if still bad
   }
 
@@ -469,7 +412,7 @@ export function buildTasks(subjectsWithDates) {
  * @param {string} topic    e.g. "Trees"
  * @returns {Promise<{questions: Array}>}
  */
-export async function generateQuiz(subject, topic, options = {}) {
+export async function generateQuiz(subject, topic) {
   // --- mock mode ---
   if (USE_MOCK) {
     await mockDelay();
@@ -477,18 +420,20 @@ export async function generateQuiz(subject, topic, options = {}) {
   }
 
   // First attempt
-  let text = await callEdgeFunction(
-    "generateQuiz",
-    { subject, topic },
-    options
-  );
+  let text = await callEdgeFunction("generateQuiz", {
+    subject,
+    topic,
+  });
   let quiz;
 
   try {
     quiz = parseJson(text);
   } catch {
     // Bad JSON – retry once
-    text = await callEdgeFunction("generateQuiz", { subject, topic }, options);
+    text = await callEdgeFunction("generateQuiz", {
+      subject,
+      topic,
+    });
     quiz = parseJson(text); // throws if still bad
   }
 
@@ -496,11 +441,13 @@ export async function generateQuiz(subject, topic, options = {}) {
 
   // Validation failed – retry once
   try {
-    text = await callEdgeFunction("generateQuiz", { subject, topic }, options);
+    text = await callEdgeFunction("generateQuiz", {
+      subject,
+      topic,
+    });
     quiz = parseJson(text);
     if (isValidQuiz(quiz)) return quiz;
-  } catch (err) {
-    if (err?.name === "AbortError") throw err;
+  } catch {
     // Continue to throw user-friendly error
   }
 
